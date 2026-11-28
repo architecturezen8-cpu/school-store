@@ -6,6 +6,8 @@ import { hasDatabase } from "@/lib/db";
 import { databaseProblem } from "@/lib/admin/db-guard";
 import { Eyebrow, Notice, PageHeader } from "@/components/admin/ui";
 import LogoForm from "@/components/admin/LogoForm";
+import OrderSettingsForm from "@/components/admin/OrderSettingsForm";
+import { getOrderSettings } from "@/lib/order-settings";
 import FaviconForm from "@/components/admin/FaviconForm";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +28,11 @@ export default async function SettingsPage() {
   if (!(await isAdmin())) redirect("/admin?next=/admin/settings");
   if (!hasDatabase()) redirect("/admin?error=database");
 
-  const [settings, icon] = await Promise.all([getSettings(), faviconUrl()]);
+  const [settings, icon, order] = await Promise.all([
+    getSettings(),
+    faviconUrl(),
+    getOrderSettings(),
+  ]);
   const problem = databaseProblem();
 
   return (
@@ -57,6 +63,17 @@ export default async function SettingsPage() {
         />
         <div className="mt-6">
           <FaviconForm current={icon} />
+        </div>
+      </section>
+
+      <section id="orders" className="rounded-2xl bg-panel p-6 xl:col-span-3">
+        <PageHeader
+          eyebrow="The shop"
+          title="Shop & payments"
+          description="What the checkout charges, where a transfer goes, how long an unpaid order holds its stock, and the number a parent can WhatsApp a slip to."
+        />
+        <div className="mt-6">
+          <OrderSettingsForm settings={order} />
         </div>
       </section>
 

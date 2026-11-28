@@ -243,6 +243,7 @@ const KIND_LABEL: Record<string, string> = {
   booking: "with the sale",
   resend: "sent again by hand",
   test: "a test",
+  order: "about the order",
 };
 
 function Attempt({ entry }: { entry: MailLogEntry }) {

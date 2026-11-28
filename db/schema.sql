@@ -140,6 +140,42 @@ create table if not exists orders (
 create index if not exists orders_email_idx on orders (lower(email));
 create index if not exists orders_created_idx on orders (created_at desc);
 
+-- How the order gets to the buyer, and how it is paid for.
+--
+-- Until this round the shop only knew one answer to both questions — somebody
+-- would deliver it, and somebody would pay cash at the door. A school shop sells
+-- uniforms to people who walk in, and takes bank transfers from parents who do
+-- not, so an order has to carry the answer rather than have it assumed.
+alter table orders add column if not exists fulfilment text not null default 'delivery';
+alter table orders add column if not exists payment_method text not null default 'cod';
+-- A delivery needs an address the courier can read; a pickup does not, so these
+-- stay empty for a collection and are only required when the buyer asks for one.
+alter table orders add column if not exists address_line text not null default '';
+alter table orders add column if not exists city text not null default '';
+alter table orders add column if not exists district text not null default '';
+alter table orders add column if not exists postal text not null default '';
+-- The bank-transfer slip, as a path under public/uploads/proofs/. Empty = the
+-- buyer chose cash, or has not sent proof yet.
+alter table orders add column if not exists proof text not null default '';
+alter table orders add column if not exists paid_at timestamptz;
+-- When an unpaid transfer stops holding the stock. Null = nothing to expire.
+alter table orders add column if not exists hold_until timestamptz;
+alter table orders add column if not exists paid_via text not null default '';
+
+/*
+  Two more states, because one lifecycle cannot describe two ways of delivering.
+
+  A collection order is not "shipped" — it is *ready*, and then *collected*. The
+  check constraint is dropped and rebuilt rather than extended, because an
+  inline check cannot be altered in place and the table already exists on every
+  database in use.
+*/
+alter table orders drop constraint if exists orders_status_check;
+alter table orders add constraint orders_status_check
+  check (status in ('pending', 'paid', 'packed', 'ready', 'shipped', 'delivered', 'collected', 'cancelled'));
+
+create index if not exists orders_status_idx on orders (status, created_at desc);
+
 create table if not exists order_items (
   id          bigserial primary key,
   order_id    uuid not null references orders (id) on delete cascade,
@@ -436,6 +472,20 @@ alter table site_settings add column if not exists logo_scale numeric(3,2) not n
 -- The tab icon ("favicon"). Same deal as the logo: a path under public/, and
 -- empty means the built-in crest mark in public/favicon.svg.
 alter table site_settings add column if not exists favicon text not null default '';
+
+-- Where a bank transfer should go, and how the shop gets in touch. Kept beside
+-- the logo because they are the same kind of thing: the school's own facts,
+-- typed once and shown everywhere (checkout, the order page, every order email).
+alter table site_settings add column if not exists bank_name text not null default '';
+alter table site_settings add column if not exists bank_branch text not null default '';
+alter table site_settings add column if not exists bank_account_name text not null default '';
+alter table site_settings add column if not exists bank_account_number text not null default '';
+alter table site_settings add column if not exists whatsapp text not null default '';
+alter table site_settings add column if not exists pickup_note text not null default '';
+alter table site_settings add column if not exists delivery_fee integer not null default 400;
+alter table site_settings add column if not exists free_delivery_over integer not null default 5000;
+-- How long an unpaid transfer keeps its stock. 0 = never expire.
+alter table site_settings add column if not exists hold_hours integer not null default 48;
 
 drop trigger if exists site_settings_touch_updated_at on site_settings;
 create trigger site_settings_touch_updated_at

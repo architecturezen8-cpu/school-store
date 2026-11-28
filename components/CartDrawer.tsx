@@ -3,17 +3,17 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
 import { useCart } from "@/components/context/CartContext";
+import { useRouter } from "next/navigation";
 import ProductImage from "@/components/ProductImage";
 import { lkr } from "@/lib/format";
-import CheckoutForm from "@/components/CheckoutForm";
 import Link from "next/link";
 import { href } from "@/lib/links";
 
 const FREE_SHIPPING = 5000;
 
 export default function CartDrawer() {
-  const [checkout, setCheckout] = useState(false);
   const { items, isOpen, setOpen, setQty, remove, subtotal, count } = useCart();
+  const router = useRouter();
 
   useEffect(() => {
     document.body.style.overflow = isOpen ? "hidden" : "";
@@ -170,10 +170,17 @@ export default function CartDrawer() {
                 </span>
               </div>
               <p className="mt-1 text-xs text-white/50">
-                Shipping &amp; taxes calculated at checkout.
+                Collect at the school shop, or delivery — chosen at checkout.
               </p>
+              {/* The checkout is its own page now: a dialog cannot show a
+                  delivery fee, a pickup note and an address without scrolling
+                  inside a phone screen. */}
               <button
-                onClick={() => setCheckout(true)}
+                onClick={() => {
+                  setOpen(false);
+                  router.push(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/checkout`);
+                }}
+                data-bag-checkout
                 className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-accent py-4 text-xs font-bold uppercase tracking-[0.25em] text-ink transition hover:shadow-[0_0_45px_rgba(255,255,255,0.10)]"
               >
                 Checkout <ArrowRight size={14} />
@@ -201,15 +208,6 @@ export default function CartDrawer() {
           </div>
         )}
       </aside>
-
-      {checkout && (
-        <CheckoutForm
-          onClose={() => {
-            setCheckout(false);
-            setOpen(false);
-          }}
-        />
-      )}
     </div>
   );
 }

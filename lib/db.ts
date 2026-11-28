@@ -66,6 +66,17 @@ declare global {
   var __pglite: Promise<PGliteLike> | undefined;
   var __pgliteReady: boolean | undefined;
   /**
+   * The tail of the queue that serialises work on the embedded database.
+   *
+   * PGlite is one Postgres connection inside WASM, not a pool: two requests that
+   * are both halfway through a transaction share it, and a `select … for update`
+   * inside each waits for the other until the process stops answering — every
+   * page, not just the two. A real Postgres gives each transaction its own
+   * connection and this is unnecessary; here it is the difference between a shop
+   * that keeps serving and one that has to be restarted.
+   */
+  var __pgliteQueue: Promise<unknown> | undefined;
+  /**
    * The last reason a `pg` query failed, so the admin can be told the *real*
    * problem. Without it a connection failure is only a line in the server log,
    * and the page on screen quietly shows numbers from somewhere else.
@@ -231,7 +242,7 @@ export async function applySchema(): Promise<{ ok: true } | { ok: false; error: 
       }
     } else if (backend === "pglite") {
       const db = await pglite();
-      await db.exec(sql);
+      await serialise(() => db.exec(sql));
     } else {
       return { ok: false, error: "No database is configured to update." };
     }
@@ -277,6 +288,23 @@ export function databaseFailure(): string {
   if (backend !== "pg" || !url) return "";
   if (!global.__dbFailure) return "";
   return global.__dbFailure.message;
+}
+
+/**
+ * Runs one piece of embedded-database work at a time.
+ *
+ * The queue is the whole point: `query` and `transaction` both take it, so a
+ * transaction holds the database from BEGIN to COMMIT and no plain query can slip
+ * inside it. Failures release the queue — the next request deserves its own try.
+ */
+function serialise<T>(work: () => Promise<T>): Promise<T> {
+  const tail = global.__pgliteQueue ?? Promise.resolve();
+  const run = tail.then(work, work);
+  global.__pgliteQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
 }
 
 /** The small slice of the PGlite API this module needs. */
@@ -543,14 +571,16 @@ export async function query<T extends object>(
   }
   if (backend === "pglite") {
     const db = await pglite();
-    try {
-      const res = await db.query<T>(sql, params);
-      global.__dbSchema = undefined;
-      return res.rows;
-    } catch (err) {
-      noteSchema(err);
-      throw err;
-    }
+    return serialise(async () => {
+      try {
+        const res = await db.query<T>(sql, params);
+        global.__dbSchema = undefined;
+        return res.rows;
+      } catch (err) {
+        noteSchema(err);
+        throw err;
+      }
+    });
   }
   throw new Error("No database is configured");
 }
@@ -607,13 +637,17 @@ export async function transaction<T>(
   }
   if (backend === "pglite") {
     const db = await pglite();
-    // PGlite's transaction callback commits on resolve and rolls back on throw.
-    return db.transaction((tx) =>
-      fn({
-        query: async <R extends object>(sql: string, params: unknown[] = []) =>
-          tx.query<R>(sql, params),
-      })
-    ) as Promise<T>;
+    // Queued as one unit: see `serialise`. PGlite's transaction callback commits
+    // on resolve and rolls back on throw.
+    return serialise(
+      () =>
+        db.transaction((tx) =>
+          fn({
+            query: async <R extends object>(sql: string, params: unknown[] = []) =>
+              tx.query<R>(sql, params),
+          })
+        ) as Promise<T>
+    );
   }
   throw new Error("No database is configured");
 }

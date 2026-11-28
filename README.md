@@ -14,10 +14,14 @@ Next.js 16 (App Router) · React 19 · Tailwind CSS v4 · Postgres.
 | `/shop` | Full catalogue with category filter + sorting |
 | `/shop/[category]` | A single collection (e.g. `/shop/badges`) |
 | `/product/[slug]` | Product detail — gallery, options, reviews |
+| `/checkout` | Bag → order: collect or deliver, cash or transfer (see `ORDERS.md`) |
+| `/order/[reference]` | The buyer's own order page — status, slip upload, history |
+| `/order` | Find an order with its reference and the email it was bought with |
 | `/tickets` | Events, live countdowns and ticket booking |
-| `/admin` | Store admin — the shelf, stocks, tickets, the gate, the tab icon |
+| `/admin` | Store admin — orders, the shelf, stocks, tickets, the gate, the tab icon |
 | `/api/orders` | `POST` place an order |
 | `/api/orders/[reference]` | `GET` track an order (needs `?email=`) |
+| `/api/orders/[reference]/proof` | `POST` upload a bank-transfer slip (signed link only) |
 | `/api/bookings` | `POST` reserve event tickets |
 
 Old `#/shop`, `#/product/…` links still land on the right page.
@@ -109,6 +113,7 @@ components/          UI (client components) — navbar, footer, shop, checkout�
 data/seed.ts         catalogue + events, also the DB seed source
 db/schema.sql        Postgres schema
 lib/                 db (postgres | PGlite), data access, orders, bookings, stock, routing
+  orders/            shared types + the signed order links (see ORDERS.md)
 public/images/       product & hero photos
 scripts/             db-migrate.mjs, db-seed.mjs, pglite-reset.mjs, build-pages.mjs
 ```

@@ -309,7 +309,9 @@ await step("a purchase takes one off the shelf", async () => {
   const before = start.count;
   if (before < 2) throw new Error(`the shelf only holds ${before}`);
 
-  // buy one through the shop, the way a customer would
+  // Buy one through the shop, the way a customer would. Since the checkout
+  // became its own page it asks for three things and a way of receiving the
+  // order; collecting needs no address, which keeps this test about the shelf.
   await page.goto(`${BASE}/product/${HOODIE}`, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(2000);
   const add = page.getByRole("button", { name: /add to bag/i }).first();
@@ -318,11 +320,15 @@ await step("a purchase takes one off the shelf", async () => {
   await page.locator('button[aria-label="Open shopping bag"]').first().click();
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: /checkout/i }).first().click();
-  await page.waitForTimeout(800);
+  await page.waitForURL(/\/checkout/, { timeout: 20000 });
+  await page.locator("[data-checkout-total]").waitFor({ timeout: 15000 });
   await page.fill('input[aria-label="Full name"]', "QA Buyer");
   await page.fill('input[aria-label="Email"]', "qa@example.com");
-  await page.getByRole("button", { name: /place order/i }).first().click();
-  await page.waitForTimeout(6000);
+  await page.fill('input[aria-label="Phone"]', "0771234567");
+  await page.locator('[data-fulfilment="pickup"]').click();
+  await page.locator("[data-checkout-submit]").click();
+  await page.locator("[data-order-placed]").waitFor({ timeout: 25000 });
+  await page.waitForTimeout(1500);
 
   const end = await hoodieShelf();
   const now = end.count;
@@ -338,8 +344,10 @@ await step("a burst of ten buyers takes exactly the stock that exists", async ()
   const body = {
     name: "Burst Buyer",
     email: "burst@example.com",
-    phone: "",
+    phone: "0771234567",
     note: "",
+    // Pickup, so the burst is about stock and not about an address.
+    fulfilment: "pickup",
     // The first shelf cell of the hoodie is Navy / S — the one setHoodieQty drives.
     items: [{ slug: HOODIE, qty: 1, colour: "Navy", size: "S", variant: "Navy / S" }],
   };

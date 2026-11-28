@@ -199,6 +199,9 @@ await step("checkout: the last two mediums sell once, the third attempt is refus
       data: {
         name: "QA Parent",
         email: "qa@example.com",
+        phone: "0771234567",
+        // Collecting: the till test is about shelf arithmetic, not a courier.
+        fulfilment: "pickup",
         items: [{ slug: SLUG, qty, variant: "Navy / M", colour: "Navy", size: "M" }],
       },
     });
