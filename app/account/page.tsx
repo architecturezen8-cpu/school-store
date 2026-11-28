@@ -345,7 +345,7 @@ export default async function AccountPage({
             </div>
             {open > 0 && (
               <p className="rounded-full border border-gold/25 bg-gold/[0.07] px-3.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-gold">
-                {open} on the way
+                {open} in progress
               </p>
             )}
           </div>

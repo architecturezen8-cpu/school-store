@@ -230,6 +230,7 @@ You can confirm the other direction from the terminal: after placing an order,
 | Schema (`db/schema.sql`) | applied — 12 tables (including `product_stock` and `hero_slides`) + `order_number_seq`, `set_updated_at()`, `orders_touch_updated_at`, and the four oversell `check` constraints |
 | Seed data | applied — 5 categories, 17 products, 4 reviews, 5 events, 12 tiers |
 | Orders / bookings | empty and ready; references start at `STC-01042` |
+| Customer accounts | applied — `customers` (11 columns), `customer_favourites`, `customer_id` on `orders` and `bookings`, and their indexes (migration `customer_accounts_and_favourites`) |
 | Row Level Security | on, **no policies** — the table owner (`postgres`) bypasses it, and only the server connects with that credential. Keep it this way: the tables are never exposed through the Supabase REST API. |
 
 Re-running either script is safe — they upsert:
@@ -282,6 +283,15 @@ suggests:
 - The admin's own error boundary now sits *inside* the admin layout, so a screen
   that throws still leaves the sidebar and that bar on screen — the one place
   that explains the problem used to be the part that was hidden.
+
+### Customer accounts are a migration too
+
+`customers`, `customer_favourites` and the two `customer_id` columns are in
+`db/schema.sql` like everything else, so `npm run db:migrate` (or the admin's
+gold bar) brings an older database up to date. Until it runs, the shop still
+renders and the events still list — but `/account` cannot read the table, and
+`POST /api/orders` answers 500 because it has nowhere to put the buyer. The
+Supabase project already has it (see `ACCOUNTS.md` for the model).
 
 ### Stock and the tab icon are migrations too
 
