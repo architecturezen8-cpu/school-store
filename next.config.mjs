@@ -16,6 +16,8 @@ const baseConfig = {
   // Dev servers behind a proxy/tunnel host (sandbox previews, StackBlitz) need
   // to be allowed to fetch HMR resources.
   allowedDevOrigins: [
+    "127.0.0.1",
+    "localhost",
     "*.e2b.app",
     "*.stackblitz.io",
     "*.webcontainer-api.io",

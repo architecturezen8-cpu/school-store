@@ -52,6 +52,18 @@ export async function uploadHeroImage(file: File): Promise<UploadedImage> {
 }
 
 /**
+ * A bank-transfer slip, photographed on a phone at a kitchen table.
+ *
+ * Same shrinking as everything else, in its own folder: a slip is a proof, not
+ * artwork, and it is the one upload on this site that a *customer* sends rather
+ * than the office. Kept out of the event and hero folders so neither cleanup can
+ * ever take a payment record with it.
+ */
+export async function uploadProof(file: File): Promise<UploadedImage> {
+  return store(file, path.join("uploads", "proofs"));
+}
+
+/**
  * Shrink, normalise and write one image under `public/<dir>`.
  *
  * The single place an upload touches the disk. `dir` is a path under `public/`

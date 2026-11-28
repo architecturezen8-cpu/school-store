@@ -254,13 +254,16 @@ export default function Navbar({
                       transitionDelay: menuOpen ? `${120 + navLinks.length * 55}ms` : "0ms",
                     }}
                   >
-                    <a
-                      href="#contact"
+                    {/* "My Account" pointed at the contact row and did nothing.
+                        There are no accounts in this shop — what a parent
+                        actually wants is their order, and that is a page. */}
+                    <ILink
+                      href="/order"
                       onClick={() => setMenuOpen(false)}
                       className="flex items-center justify-between py-3.5 font-display text-[18px] font-medium text-white/90 transition-colors hover:text-white"
                     >
-                      My Account
-                    </a>
+                      My order
+                    </ILink>
                   </li>
                 </ul>
 

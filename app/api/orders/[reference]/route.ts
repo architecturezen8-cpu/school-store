@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { trackOrder, orderTimeline } from "@/lib/orders";
+import { signOrder } from "@/lib/orders/sign";
 import { hasDatabase } from "@/lib/db";
 import { errorMessage } from "@/lib/errors";
 
@@ -33,7 +34,12 @@ export async function GET(
     if (!order) return NextResponse.json({ error: "No order matches that ID and email." }, { status: 404 });
 
     const timeline = await orderTimeline(order.reference);
-    return NextResponse.json({ order: { ...order, timeline } });
+    // The token lets the buyer step from "I typed my reference" to the order's
+    // own page, which is what the confirmation email links to.
+    return NextResponse.json({
+      order: { ...order, timeline },
+      token: signOrder(order.reference),
+    });
   } catch (err) {
     console.error("[api/orders/:ref] failed:", errorMessage(err));
     return NextResponse.json({ error: "Could not look up that order." }, { status: 500 });

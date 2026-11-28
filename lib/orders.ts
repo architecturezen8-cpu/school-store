@@ -1,65 +1,44 @@
-import { z } from "zod";
-import { query, transaction } from "./db";
+import { query, transaction, databaseDown } from "./db";
 import { comboKey } from "./stock-core";
+import { getOrderSettings } from "./order-settings";
+import { errorMessage } from "./errors";
+import {
+  STATUS_LABEL,
+  canMove,
+  createOrderSchema,
+  deliveryFor,
+  looksLikeOrderReference,
+  type CreateOrderInput,
+  type Fulfilment,
+  type Order,
+  type OrderEvent,
+  type OrderItem,
+  type OrderSettings,
+  type OrderStatus,
+  type PaymentMethod,
+} from "./orders/shared";
 
 /* ------------------------------------------------------------------ *
- *  Orders — create, track, and read for the "Track my order" modal.
+ *  Orders — create, track, move along, cancel, and read for both the
+ *  buyer's order page and the office's screen.
  * ------------------------------------------------------------------ */
-
-export const cartLineSchema = z.object({
-  slug: z.string().min(1).max(120),
-  qty: z.number().int().min(1).max(99),
-  variant: z.string().max(80).optional().default(""),
-  /** Which shelf cell this line came from — the pair stock is counted by. */
-  colour: z.string().max(60).optional().default(""),
-  size: z.string().max(60).optional().default(""),
-});
-
-export const createOrderSchema = z.object({
-  name: z.string().trim().min(2).max(120),
-  email: z.string().trim().email().max(200),
-  phone: z.string().trim().max(40).optional().default(""),
-  note: z.string().trim().max(500).optional().default(""),
-  items: z.array(cartLineSchema).min(1).max(40),
-});
-
-export type CreateOrderInput = z.infer<typeof createOrderSchema>;
-
-export type OrderItem = {
-  slug: string;
-  name: string;
-  price: number;
-  qty: number;
-  variant: string;
-  colour: string;
-  size: string;
-};
-export type Order = {
-  reference: string;
-  email: string;
-  name: string;
-  status: string;
-  subtotal: number;
-  delivery: number;
-  total: number;
-  createdAt: string;
-  items: OrderItem[];
-};
-
-/** Free island-wide delivery above LKR 5,000 (same rule the UI advertises). */
-export const FREE_DELIVERY_OVER = 5000;
-export const DELIVERY_FEE = 400;
-
-export function deliveryFor(subtotal: number) {
-  return subtotal >= FREE_DELIVERY_OVER || subtotal === 0 ? 0 : DELIVERY_FEE;
-}
 
 /**
  * Prices always come from the database, never from the client: the request only
  * says *what* and *how many*. Unknown or inactive slugs reject the whole order.
+ * Delivery is decided here too — a browser that says "pickup" gets a free order,
+ * a browser that claims "free delivery over 5,000" on a 900 rupee bag does not.
  */
 export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const parsed = createOrderSchema.parse(input);
+
+  if (parsed.fulfilment === "delivery") {
+    if (!parsed.addressLine || !parsed.city || !parsed.district) {
+      throw new Error("A delivery needs a street address, a town and a district.");
+    }
+  }
+
+  const settings = await getOrderSettings();
   const slugs = [...new Set(parsed.items.map((i) => i.slug))];
 
   return transaction(async (c) => {
@@ -81,7 +60,12 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
      * shop sells the same shirt twice; `for update` makes the second checkout wait
      * and then fail honestly.
      */
-    const { rows: shelves } = await c.query<{ slug: string; colour: string; size: string; qty: number }>(
+    const { rows: shelves } = await c.query<{
+      slug: string;
+      colour: string;
+      size: string;
+      qty: number;
+    }>(
       // `order by` is not cosmetic: two carts holding the same two shirts in a
       // different order otherwise lock the rows in a different order and
       // deadlock. One agreed order and the second checkout simply waits.
@@ -128,13 +112,36 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     });
 
     const subtotal = lines.reduce((sum, l) => sum + l.price * l.qty, 0);
-    const delivery = deliveryFor(subtotal);
+    const delivery = deliveryFor(subtotal, parsed.fulfilment, settings);
+    // A transfer that is never paid must not hold stock for ever; the clock
+    // starts now and the sweep in `expireUnpaidOrders()` reads it.
+    const holdUntil =
+      parsed.payment === "transfer" && settings.holdHours > 0
+        ? new Date(Date.now() + settings.holdHours * 3600_000).toISOString()
+        : null;
 
     const { rows } = await c.query<{ id: string; reference: string; created_at: string }>(
-      `insert into orders (name, email, phone, note, subtotal, delivery, total)
-       values ($1, $2, $3, $4, $5, $6, $7)
+      `insert into orders
+         (name, email, phone, note, subtotal, delivery, total, fulfilment,
+          payment_method, address_line, city, district, postal, hold_until)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        returning id, reference, created_at`,
-      [parsed.name, parsed.email, parsed.phone, parsed.note, subtotal, delivery, subtotal + delivery]
+      [
+        parsed.name,
+        parsed.email,
+        parsed.phone,
+        parsed.note,
+        subtotal,
+        delivery,
+        subtotal + delivery,
+        parsed.fulfilment,
+        parsed.payment,
+        parsed.addressLine,
+        parsed.city,
+        parsed.district,
+        parsed.postal,
+        holdUntil,
+      ]
     );
     const order = rows[0];
 
@@ -147,7 +154,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       if (shelf.has(l.slug)) {
         /*
           Decrement only if there is still enough on the shelf.
-          
+
           `greatest(0, qty - n)` was the old shape: it never went negative, but
           it also silently sold stock that was not there and left the sheet
           claiming a shirt had been sold that never existed. The `qty >= $4`
@@ -173,70 +180,376 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     }
     await c.query(
       "insert into order_events (order_id, status, message) values ($1, 'pending', $2)",
-      [order.id, "Order received"]
+      [
+        order.id,
+        parsed.payment === "transfer"
+          ? "Order received — waiting for the bank transfer"
+          : parsed.fulfilment === "pickup"
+            ? "Order received — pay when you collect"
+            : "Order received — pay on delivery",
+      ]
     );
 
     return {
       reference: order.reference,
       email: parsed.email,
       name: parsed.name,
-      status: "pending",
+      phone: parsed.phone,
+      status: "pending" as OrderStatus,
       subtotal,
       delivery,
       total: subtotal + delivery,
       createdAt: order.created_at,
       items: lines,
+      fulfilment: parsed.fulfilment,
+      payment: parsed.payment,
+      addressLine: parsed.addressLine,
+      city: parsed.city,
+      district: parsed.district,
+      postal: parsed.postal,
+      note: parsed.note,
+      proof: "",
+      paidAt: null,
+      paidVia: "",
+      holdUntil,
     };
   });
 }
 
 /** A reference + email pair is required — knowing one reference is not enough. */
 export async function trackOrder(reference: string, email: string): Promise<Order | null> {
-  const rows = await query<{
-    id: string;
-    reference: string;
-    email: string;
-    name: string;
-    status: string;
-    subtotal: number;
-    delivery: number;
-    total: number;
-    created_at: string;
-  }>(
-    `select id, reference, email, name, status, subtotal, delivery, total, created_at
-       from orders
-      where reference = $1 and lower(email) = lower($2)`,
-    [reference.trim(), email.trim()]
+  const order = await getOrder(reference);
+  if (!order) return null;
+  if (order.email.trim().toLowerCase() !== email.trim().toLowerCase()) return null;
+  return order;
+}
+
+type OrderRow = {
+  id: string;
+  reference: string;
+  email: string;
+  name: string;
+  phone: string;
+  status: OrderStatus;
+  subtotal: number;
+  delivery: number;
+  total: number;
+  note: string;
+  created_at: string;
+  fulfilment: Fulfilment;
+  payment_method: PaymentMethod;
+  address_line: string;
+  city: string;
+  district: string;
+  postal: string;
+  proof: string;
+  paid_at: string | null;
+  paid_via: string;
+  hold_until: string | null;
+};
+
+const ORDER_COLUMNS = `id, reference, email, name, phone, status, subtotal, delivery, total,
+                       note, created_at, fulfilment, payment_method, address_line, city,
+                       district, postal, proof, paid_at, paid_via, hold_until`;
+
+function toOrder(r: OrderRow, items: OrderItem[]): Order {
+  return {
+    reference: r.reference,
+    email: r.email,
+    name: r.name,
+    phone: r.phone,
+    status: r.status,
+    subtotal: Number(r.subtotal),
+    delivery: Number(r.delivery),
+    total: Number(r.total),
+    createdAt: r.created_at,
+    items,
+    fulfilment: r.fulfilment,
+    payment: r.payment_method,
+    addressLine: r.address_line,
+    city: r.city,
+    district: r.district,
+    postal: r.postal,
+    note: r.note,
+    proof: r.proof,
+    paidAt: r.paid_at,
+    paidVia: r.paid_via,
+    holdUntil: r.hold_until,
+  };
+}
+
+/** One order, by reference, with its lines. Null when there is no such order. */
+export async function getOrder(reference: string): Promise<Order | null> {
+  if (databaseDown()) return null;
+  const rows = await query<OrderRow>(
+    `select ${ORDER_COLUMNS} from orders where upper(reference) = upper($1)`,
+    [reference.trim()]
   );
   const o = rows[0];
   if (!o) return null;
-
   const items = await query<OrderItem>(
     `select slug, name, price, qty, variant,
             coalesce(colour, '') as colour, coalesce(size, '') as size
        from order_items where order_id = $1 order by id`,
     [o.id]
   );
-
-  return {
-    reference: o.reference,
-    email: o.email,
-    name: o.name,
-    status: o.status,
-    subtotal: Number(o.subtotal),
-    delivery: Number(o.delivery),
-    total: Number(o.total),
-    createdAt: o.created_at,
-    items: items.map((i) => ({ ...i, price: Number(i.price), qty: Number(i.qty) })),
-  };
+  return toOrder(
+    o,
+    items.map((i) => ({ ...i, price: Number(i.price), qty: Number(i.qty) }))
+  );
 }
 
 /** Status timeline for the tracking view. */
-export async function orderTimeline(reference: string) {
-  return query<{ status: string; message: string; created_at: string }>(
+export async function orderTimeline(reference: string): Promise<OrderEvent[]> {
+  return query<OrderEvent>(
     `select e.status, e.message, e.created_at
        from order_events e join orders o on o.id = e.order_id
-      where o.reference = $1 order by e.created_at`,
-    [reference]
+      where upper(o.reference) = upper($1) order by e.created_at`,
+    [reference.trim()]
   );
 }
+
+/* ------------------------------------------------------------------ *
+ *  The office's side
+ * ------------------------------------------------------------------ */
+
+export type OrderSummary = Order & { itemCount: number };
+
+/**
+ * Every order for the list, newest first.
+ *
+ * Items are fetched in one query for the whole page, not one per order: the
+ * orders screen shows two hundred rows on a Saturday and the first version of
+ * this screen held the page open for four seconds doing it the obvious way.
+ */
+export async function listOrders(
+  options: { status?: OrderStatus | "all"; limit?: number } = {}
+): Promise<OrderSummary[]> {
+  if (databaseDown()) return [];
+  const limit = Math.min(500, Math.max(1, options.limit ?? 200));
+  const status = options.status && options.status !== "all" ? options.status : null;
+  const rows = await query<OrderRow>(
+    `select ${ORDER_COLUMNS} from orders
+      ${status ? "where status = $2" : ""}
+      order by created_at desc
+      limit $1`,
+    status ? [limit, status] : [limit]
+  );
+  if (!rows.length) return [];
+
+  const ids = rows.map((r) => r.id);
+  const items = await query<OrderItem & { order_id: string }>(
+    `select order_id, slug, name, price, qty, variant,
+            coalesce(colour, '') as colour, coalesce(size, '') as size
+       from order_items where order_id = any($1) order by id`,
+    [ids]
+  );
+  const byOrder = new Map<string, OrderItem[]>();
+  for (const i of items) {
+    const list = byOrder.get(i.order_id) ?? [];
+    list.push({ ...i, price: Number(i.price), qty: Number(i.qty) });
+    byOrder.set(i.order_id, list);
+  }
+
+  return rows.map((r) => {
+    const lines = byOrder.get(r.id) ?? [];
+    return {
+      ...toOrder(r, lines),
+      itemCount: lines.reduce((n, l) => n + l.qty, 0),
+    };
+  });
+}
+
+export type OrderStats = {
+  newOrders: number;
+  toPack: number;
+  onTheWay: number;
+  done: number;
+  heldStock: number;
+  revenue: number;
+};
+
+/** The four numbers the orders screen leads with. */
+export async function orderStats(): Promise<OrderStats> {
+  if (databaseDown()) {
+    return { newOrders: 0, toPack: 0, onTheWay: 0, done: 0, heldStock: 0, revenue: 0 };
+  }
+  const rows = await query<{
+    new_orders: number;
+    to_pack: number;
+    on_the_way: number;
+    done: number;
+    held_stock: number;
+    revenue: number;
+  }>(
+    `select
+       count(*) filter (where status = 'pending')::int                              as new_orders,
+       count(*) filter (where status = 'paid')::int                                as to_pack,
+       count(*) filter (where status in ('packed','ready','shipped'))::int         as on_the_way,
+       count(*) filter (where status in ('delivered','collected'))::int            as done,
+       coalesce(sum(total) filter (where status in ('paid','packed','ready','shipped','delivered','collected')), 0)::int as revenue,
+       0::int                                                                      as held_stock
+       from orders`
+  );
+  const r = rows[0];
+  return {
+    newOrders: r?.new_orders ?? 0,
+    toPack: r?.to_pack ?? 0,
+    onTheWay: r?.on_the_way ?? 0,
+    done: r?.done ?? 0,
+    heldStock: r?.held_stock ?? 0,
+    revenue: r?.revenue ?? 0,
+  };
+}
+
+export type MoveResult =
+  | { ok: true; order: Order }
+  | { ok: false; error: string };
+
+/**
+ * Moves one order along, and does the side effects that the status implies.
+ *
+ * Cancelling is the interesting one: the seats of a cancelled order go back on
+ * the shelf, because they were taken off it when the order was placed. Doing
+ * that anywhere else means a stock sheet that drifts further from reality every
+ * time somebody changes their mind.
+ */
+export async function setOrderStatus(
+  reference: string,
+  to: OrderStatus,
+  options: { message?: string; paidVia?: string } = {}
+): Promise<MoveResult> {
+  if (databaseDown()) return { ok: false, error: "The database is not answering." };
+  try {
+    const moved = await transaction(async (c) => {
+      const { rows } = await c.query<{ id: string; status: OrderStatus }>(
+        "select id, status from orders where upper(reference) = upper($1) for update",
+        [reference.trim()]
+      );
+      const row = rows[0];
+      if (!row) return { ok: false as const, error: "No order with that reference." };
+      if (!canMove(row.status, to)) {
+        return {
+          ok: false as const,
+          error: `That order is “${STATUS_LABEL[row.status]}”, so it cannot become “${STATUS_LABEL[to]}”.`,
+        };
+      }
+
+      if (to === "cancelled") {
+        const { rows: ordered } = await c.query<{
+          slug: string;
+          colour: string;
+          size: string;
+          qty: number;
+        }>(
+          `select slug, coalesce(colour,'') as colour, coalesce(size,'') as size, qty
+             from order_items where order_id = $1 order by id`,
+          [row.id]
+        );
+        for (const i of ordered) {
+          // Only counted products have a shelf row; an uncounted one is left be.
+          await c.query(
+            `update product_stock set qty = qty + $4, updated_at = now()
+              where slug = $1 and colour = $2 and size = $3`,
+            [i.slug, i.colour, i.size, Number(i.qty)]
+          );
+        }
+      }
+
+      await c.query(
+        `update orders
+            set status = $2,
+                paid_at = case when $2 = 'paid' then coalesce(paid_at, now()) else paid_at end,
+                paid_via = case when $2 = 'paid' then $3 else paid_via end,
+                hold_until = case when $2 in ('paid','cancelled') then null else hold_until end,
+                updated_at = now()
+          where id = $1`,
+        [row.id, to, options.paidVia ?? ""]
+      );
+      await c.query(
+        "insert into order_events (order_id, status, message) values ($1, $2, $3)",
+        [row.id, to, options.message ?? STATUS_LABEL[to]]
+      );
+
+      /*
+        No `getOrder()` in here.
+
+        The moved order is read from *inside* the transaction's own client, or
+        not at all: the embedded database is one connection, so a plain query
+        from inside a transaction waits for the transaction to finish — which
+        waits for the query. That is the wedge that turned one "Payment
+        received" press into a shop that answered nothing until it was
+        restarted.
+      */
+      return { ok: true as const, id: row.id };
+    });
+
+    if (!moved.ok) return moved;
+    const order = await getOrder(reference);
+    if (!order) return { ok: false, error: "The order vanished mid-move." };
+    return { ok: true, order };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/** Records the transfer slip. The path is one this app wrote, never a URL typed in. */
+export async function attachProof(reference: string, url: string): Promise<MoveResult> {
+  if (databaseDown()) return { ok: false, error: "The database is not answering." };
+  try {
+    const rows = await query<{ id: string }>(
+      "select id from orders where upper(reference) = upper($1)",
+      [reference.trim()]
+    );
+    if (!rows[0]) return { ok: false, error: "No order with that reference." };
+    await query(
+      `update orders set proof = $2, updated_at = now() where id = $1`,
+      [rows[0].id, url]
+    );
+    await query(
+      "insert into order_events (order_id, status, message) values ($1, 'pending', $2)",
+      [rows[0].id, "Bank transfer slip uploaded — the office will check it"]
+    );
+    const order = await getOrder(reference);
+    if (!order) return { ok: false, error: "No order with that reference." };
+    return { ok: true, order };
+  } catch (err) {
+    return { ok: false, error: errorMessage(err) };
+  }
+}
+
+/**
+ * Unpaid transfers past their hold are cancelled and their stock goes back.
+ *
+ * Called on the orders screen and on an order's own page rather than from a
+ * cron: this shop has no scheduler, and a lazy sweep at the moment somebody looks
+ * is honest enough — the alternative is stock held until the office notices a
+ * parent never paid. Returns the references it cancelled.
+ */
+export async function expireUnpaidOrders(): Promise<string[]> {
+  if (databaseDown()) return [];
+  try {
+    const rows = await query<{ reference: string }>(
+      `select reference from orders
+        where status = 'pending'
+          and payment_method = 'transfer'
+          and hold_until is not null
+          and hold_until < now()
+        order by created_at
+        limit 50`
+    );
+    const cancelled: string[] = [];
+    for (const r of rows) {
+      const done = await setOrderStatus(r.reference, "cancelled", {
+        message: "Cancelled automatically — the bank transfer did not arrive in time. Stock is back on the shelf.",
+      });
+      if (done.ok) cancelled.push(r.reference);
+    }
+    return cancelled;
+  } catch (err) {
+    console.error("[orders] could not expire unpaid orders:", errorMessage(err));
+    return [];
+  }
+}
+
+export * from "./orders/shared";

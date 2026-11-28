@@ -1,8 +1,11 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createOrder, createOrderSchema } from "@/lib/orders";
 import { hasDatabase } from "@/lib/db";
 import { errorMessage } from "@/lib/errors";
+import { signOrder } from "@/lib/orders/sign";
+import { sendOrderEmail } from "@/lib/orders/email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,13 +36,54 @@ export async function POST(req: Request) {
 
   try {
     const order = await createOrder(parsed.data);
-    return NextResponse.json({ order }, { status: 201 });
+
+    /*
+      A sale changes the shelf, and the shop's pages are cached for minutes.
+
+      Without this, the size that just sold out goes on saying "Add" until the
+      revalidate window rolls over — the buyer is told no and the website still
+      offers it. Cheap to do, wrong to skip.
+    */
+    revalidatePath("/shop");
+    for (const slug of new Set(order.items.map((i) => i.slug))) {
+      revalidatePath(`/product/${slug}`);
+    }
+
+    /**
+     * The confirmation goes out after the answer, exactly like a ticket email.
+     *
+     * The order is committed by then, and a mail server that is slow (or down)
+     * must not turn a placed order into a spinner. `after()` runs once the
+     * response is on the wire; the email log holds what became of it, and the
+     * office can send it again from the order's page.
+     */
+    after(async () => {
+      try {
+        const result = await sendOrderEmail(order.reference, "placed");
+        if (!result.sent) {
+          console.error("[api/orders] confirmation email:", result.reason, result.error ?? "");
+        }
+      } catch (err) {
+        console.error("[api/orders] confirmation email failed:", errorMessage(err));
+      }
+    });
+
+    return NextResponse.json(
+      {
+        order,
+        // The browser keeps this to open its own order page and to upload a
+        // slip: the reference is public, the signature is not.
+        token: signOrder(order.reference),
+        email: { queued: Boolean(process.env.RESEND_API_KEY || process.env.SMTP_HOST) },
+      },
+      { status: 201 }
+    );
   } catch (err) {
     const message = errorMessage(err);
     // A shelf that ran out between the page and the payment is not a server
     // fault: 409 says "the shop is fine, this line is not available", which is
     // what the checkout's message says too.
-    const status = /Unknown product/.test(message)
+    const status = /Unknown product|needs a street address/.test(message)
       ? 400
       : /sold out|left — please reduce/.test(message)
         ? 409

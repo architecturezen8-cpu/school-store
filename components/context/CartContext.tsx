@@ -4,7 +4,9 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -57,9 +59,70 @@ type CartContextValue = {
 
 const CartContext = createContext<CartContextValue | null>(null);
 
+/**
+ * Where the bag is remembered between visits.
+ *
+ * A parent who fills a bag on a phone in a corridor, is called away, and comes
+ * back an hour later should not have to find the same four things again. It is
+ * one small JSON blob in localStorage — no account, no cookie, nothing sent to
+ * the server until the order is actually placed.
+ */
+const STORAGE_KEY = "thomian-bag-v1";
+
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [isOpen, setOpen] = useState(false);
+  /** Never write storage before the saved bag has been read, or a refresh wipes it. */
+  const loaded = useRef(false);
+  /** The first write after mount is skipped: it would be the empty bag of a fresh render. */
+  const firstWrite = useRef(true);
+
+  // Read once, on mount. The shape is checked rather than trusted: a half-written
+  // value (or one from an older version of this file) must not break the bag.
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          const clean = parsed.filter(
+            (i): i is CartItem =>
+              Boolean(i) &&
+              typeof (i as CartItem).id === "string" &&
+              typeof (i as CartItem).slug === "string" &&
+              typeof (i as CartItem).qty === "number" &&
+              (i as CartItem).qty > 0
+          );
+          if (clean.length) setItems(clean);
+        }
+      }
+    } catch {
+      // A corrupt bag is an empty bag.
+    } finally {
+      loaded.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    /*
+      Skip the effect's first run.
+
+      On mount this effect fires before the read effect's state has landed, so it
+      sees an empty bag — and writing that would erase the very bag the read is
+      about to restore. Two tabs of the same shop opening at once would also take
+      turns emptying each other. Only a *change* to the bag is worth saving.
+    */
+    if (firstWrite.current) {
+      firstWrite.current = false;
+      return;
+    }
+    if (!loaded.current) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    } catch {
+      // Private mode, or no room: the bag still works for this visit.
+    }
+  }, [items]);
 
   /**
    * `qty` is the number in the stepper next to the button.

@@ -17,7 +17,12 @@ import { errorMessage } from "../errors";
  * what failed, and sends that one ticket again by hand.
  */
 
-export type MailLogKind = "booking" | "resend" | "test";
+/**
+ * `order` is a shop order — a cap, a shirt — rather than a ticket sale. Orders
+ * and tickets share one log because "did the school get in touch" is one
+ * question, asked by the same person at the same counter.
+ */
+export type MailLogKind = "booking" | "resend" | "test" | "order";
 export type MailLogStatus = "sent" | "failed" | "skipped";
 
 export type MailLogEntry = {
