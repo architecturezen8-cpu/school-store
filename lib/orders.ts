@@ -29,7 +29,10 @@ import {
  * Delivery is decided here too — a browser that says "pickup" gets a free order,
  * a browser that claims "free delivery over 5,000" on a 900 rupee bag does not.
  */
-export async function createOrder(input: CreateOrderInput): Promise<Order> {
+export async function createOrder(
+  input: CreateOrderInput,
+  options: { customerId?: string } = {}
+): Promise<Order> {
   const parsed = createOrderSchema.parse(input);
 
   if (parsed.fulfilment === "delivery") {
@@ -123,8 +126,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     const { rows } = await c.query<{ id: string; reference: string; created_at: string }>(
       `insert into orders
          (name, email, phone, note, subtotal, delivery, total, fulfilment,
-          payment_method, address_line, city, district, postal, hold_until)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+          payment_method, address_line, city, district, postal, hold_until, customer_id)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
        returning id, reference, created_at`,
       [
         parsed.name,
@@ -141,6 +144,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         parsed.district,
         parsed.postal,
         holdUntil,
+        options.customerId ?? null,
       ]
     );
     const order = rows[0];
@@ -307,6 +311,110 @@ export async function orderTimeline(reference: string): Promise<OrderEvent[]> {
       where upper(o.reference) = upper($1) order by e.created_at`,
     [reference.trim()]
   );
+}
+
+/* ------------------------------------------------------------------ *
+ *  One customer's own orders
+ * ------------------------------------------------------------------ */
+
+export type OrderWithTimeline = Order & { timeline: OrderEvent[] };
+
+/**
+ * Every order this account has placed, newest first, with its journey.
+ *
+ * The first load of `/account` used to be one query per order and one more for
+ * each timeline — a parent with four years of uniform orders held the page open
+ * while the shop asked the database forty questions. Three queries now, whatever
+ * the number of orders: the rows, all their lines, all their events.
+ *
+ * The email clause is deliberate. Orders placed before accounts existed have no
+ * `customer_id`, and they are still this person's orders: an account created
+ * with an address that has shopped here inherits the history, and the guard on
+ * writing `customer_id` (in `createCustomer`) is what stops two accounts on one
+ * address sharing it.
+ */
+export async function listOrdersForCustomer(
+  customerId: string,
+  email: string,
+  limit = 60
+): Promise<OrderWithTimeline[]> {
+  if (databaseDown() || !customerId) return [];
+  const rows = await query<OrderRow & { id: string }>(
+    `select ${ORDER_COLUMNS} from orders
+      where customer_id = $1 or lower(email) = lower($2)
+      order by created_at desc
+      limit $3`,
+    [customerId, email, Math.min(200, Math.max(1, limit))]
+  );
+  if (!rows.length) return [];
+
+  const ids = rows.map((r) => r.id);
+  const items = await query<OrderItem & { order_id: string }>(
+    `select order_id, slug, name, price, qty, variant,
+            coalesce(colour, '') as colour, coalesce(size, '') as size
+       from order_items where order_id = any($1) order by id`,
+    [ids]
+  );
+  const events = await query<OrderEvent & { order_id: string }>(
+    `select order_id, status, message, created_at
+       from order_events where order_id = any($1) order by created_at`,
+    [ids]
+  );
+
+  return rows.map((r) => ({
+    ...toOrder(
+      r,
+      items
+        .filter((i) => i.order_id === r.id)
+        .map((i) => ({ ...i, price: Number(i.price), qty: Number(i.qty) }))
+    ),
+    timeline: events
+      .filter((e) => e.order_id === r.id)
+      .map((e) => ({ status: e.status, message: e.message, created_at: e.created_at })),
+  }));
+}
+
+/**
+ * The photograph for each product on an order.
+ *
+ * The confirmation email and the invoice both carry pictures of what was bought —
+ * a blazer is easier to recognise than its name — and both need the same answer.
+ * One query, a Map, and a caller that degrades to words when an image is remote.
+ */
+export async function imagesForProducts(slugs: string[]): Promise<Map<string, string>> {
+  if (databaseDown() || !slugs.length) return new Map();
+  const rows = await query<{ slug: string; image: string }>(
+    "select slug, image from products where slug = any($1)",
+    [slugs]
+  );
+  return new Map(rows.map((r) => [r.slug, r.image ?? ""]));
+}
+
+/**
+ * Does this order belong to this account?
+ *
+ * Used by the order page to decide whether a signed-in reader needs the signed
+ * link from the email. It is intentionally narrow: the reference *and* the
+ * account, matched on id or on the address the order was placed with. A random
+ * reference still opens nothing.
+ */
+export async function orderBelongsTo(
+  reference: string,
+  customer: { id: string; email: string }
+): Promise<boolean> {
+  if (databaseDown()) return false;
+  try {
+    const rows = await query<{ ok: number }>(
+      `select 1::int as ok from orders
+        where upper(reference) = upper($1)
+          and (customer_id = $2 or lower(email) = lower($3))
+        limit 1`,
+      [reference.trim(), customer.id, customer.email]
+    );
+    return rows.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /* ------------------------------------------------------------------ *

@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { CartProvider } from "@/components/context/CartContext";
+import { CustomerProvider } from "@/components/context/CustomerContext";
 import SiteChrome from "@/components/SiteChrome";
 import { BrandProvider } from "@/components/context/BrandContext";
 import { faviconUrl, getSettings, logoUrl } from "@/lib/settings";
 import { getProducts } from "@/lib/store";
+import { currentCustomer, favouriteSlugs, identityOf } from "@/lib/customers";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://the-thomian-store.vercel.app";
 
@@ -72,11 +74,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // The logo the admin uploaded, read once here and handed to every surface that
   // shows a mark. One read per request, and no client-side fetch for an image
   // that changes about once a year.
-  const [products, logo, settings] = await Promise.all([
+  const [products, logo, settings, customer] = await Promise.all([
     getProducts(),
     logoUrl(),
     getSettings(),
+    currentCustomer(),
   ]);
+  // One read for every heart on the page; empty for a signed-out visitor.
+  const favourites = customer ? await favouriteSlugs(customer.id) : [];
   const searchIndex = products.map((p) => ({
     ...searchFields(p),
     rating: 0,
@@ -88,11 +93,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en">
       <body className="bg-ink text-white">
         <div className="grain-overlay" aria-hidden />
-        <CartProvider>
-          <BrandProvider logo={logo} scale={settings.logoScale}>
-            <SiteChrome searchIndex={searchIndex}>{children}</SiteChrome>
-          </BrandProvider>
-        </CartProvider>
+        <CustomerProvider
+          initial={customer ? identityOf(customer) : null}
+          initialFavourites={favourites}
+        >
+          <CartProvider>
+            <BrandProvider logo={logo} scale={settings.logoScale}>
+              <SiteChrome searchIndex={searchIndex}>{children}</SiteChrome>
+            </BrandProvider>
+          </CartProvider>
+        </CustomerProvider>
       </body>
     </html>
   );

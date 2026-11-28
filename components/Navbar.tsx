@@ -5,6 +5,7 @@ import { ChevronDown, Search, ShoppingBag } from "lucide-react";
 import LogoBadge from "@/components/LogoBadge";
 import { useBrand } from "@/components/context/BrandContext";
 import { useCart } from "@/components/context/CartContext";
+import { useCustomer } from "@/components/context/CustomerContext";
 import { href, ILink, withBase } from "@/lib/nav";
 
 type NavChild = { label: string; href: string; note: string };
@@ -100,6 +101,8 @@ export default function Navbar({
   const [shopExpanded, setShopExpanded] = useState(false);
   const { count, setOpen } = useCart();
   const { logo, scale: logoScale } = useBrand();
+  const { signedIn, customer } = useCustomer();
+  const accountHref = signedIn ? "/account" : "/account/sign-in?next=%2Faccount";
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -254,15 +257,18 @@ export default function Navbar({
                       transitionDelay: menuOpen ? `${120 + navLinks.length * 55}ms` : "0ms",
                     }}
                   >
-                    {/* "My Account" pointed at the contact row and did nothing.
-                        There are no accounts in this shop — what a parent
-                        actually wants is their order, and that is a page. */}
+                    {/* There is an account now, and it holds the orders. */}
                     <ILink
-                      href="/order"
+                      href={accountHref}
                       onClick={() => setMenuOpen(false)}
                       className="flex items-center justify-between py-3.5 font-display text-[18px] font-medium text-white/90 transition-colors hover:text-white"
                     >
-                      My order
+                      {signedIn ? "My account" : "Sign in / My account"}
+                      {signedIn && customer?.name ? (
+                        <span className="text-[11px] font-sans uppercase tracking-[0.16em] text-gold/70">
+                          {customer.name.split(" ")[0]}
+                        </span>
+                      ) : null}
                     </ILink>
                   </li>
                 </ul>
@@ -311,6 +317,8 @@ function DesktopBar({
   const [scrolled, setScrolled] = useState(false);
   const { count, setOpen } = useCart();
   const { logo, scale: logoScale } = useBrand();
+  const { signedIn, customer } = useCustomer();
+  const accountHref = signedIn ? "/account" : "/account/sign-in?next=%2Faccount";
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -423,19 +431,19 @@ function DesktopBar({
           >
             <Search size={17} />
           </button>
-          <button
-            onClick={() => {
-              const target = document.getElementById("contact");
-              if (target) target.scrollIntoView({ behavior: "smooth" });
-            }}
-            aria-label="My account"
-            className="hidden h-10 w-10 place-items-center rounded-full text-white/65 transition-colors duration-300 hover:bg-navy-800 hover:text-white md:grid"
+          <a
+            href={withBase(accountHref)}
+            aria-label={signedIn ? "My account" : "Sign in"}
+            className="relative hidden h-10 w-10 place-items-center rounded-full text-white/65 transition-colors duration-300 hover:bg-navy-800 hover:text-white md:grid"
           >
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
               <circle cx="12" cy="7" r="4" />
             </svg>
-          </button>
+            {signedIn && (
+              <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-gold" aria-hidden />
+            )}
+          </a>
           <button
             onClick={() => setOpen(true)}
             aria-label="Open shopping bag"

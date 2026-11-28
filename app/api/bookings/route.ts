@@ -6,6 +6,7 @@ import { hasDatabase } from "@/lib/db";
 import { sendTicketEmails } from "@/lib/tickets/email";
 import { signTicket } from "@/lib/tickets/sign";
 import { errorMessage } from "@/lib/errors";
+import { currentCustomer } from "@/lib/customers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +31,19 @@ export async function POST(req: Request) {
     );
   }
 
+  // Tickets belong to an account — the gate, the receipt and the mail log all
+  // assume there is somebody to ask. 401 before any seat is touched.
+  const customer = await currentCustomer();
+  if (!customer) {
+    return NextResponse.json(
+      {
+        error: "Sign in to book tickets — your e-tickets and QR codes live in your account.",
+        needsSignIn: true,
+      },
+      { status: 401 }
+    );
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -43,7 +57,14 @@ export async function POST(req: Request) {
   }
 
   try {
-    const booking = await createBooking(parsed.data);
+    const booking = await createBooking(
+      {
+        ...parsed.data,
+        email: customer.email,
+        name: parsed.data.name.trim() || customer.name,
+      },
+      { customerId: customer.id }
+    );
 
     // The booking is committed at this point: a mail problem must never turn a
     // successful reservation into an error the customer sees, so delivery is
@@ -88,6 +109,7 @@ export async function POST(req: Request) {
       try {
         revalidatePath("/events/[slug]", "page");
         revalidatePath("/tickets");
+        revalidatePath("/account");
       } catch (err) {
         console.error("[api/bookings] could not refresh the event page:", errorMessage(err));
       }

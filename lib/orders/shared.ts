@@ -257,3 +257,17 @@ export function nextSteps(order: Pick<Order, "status" | "fulfilment">): {
   }).filter(Boolean) as { to: OrderStatus; label: string }[];
 }
 
+/**
+ * Where the money went, in words.
+ *
+ * `paid_via` stores "office", "bank", "courier" — short values chosen for the
+ * database, which read badly on a document a parent keeps ("Paid · office").
+ */
+export function paidViaPhrase(via: string): string {
+  const how = (via ?? "").trim().toLowerCase();
+  if (!how) return "";
+  if (how === "office" || how === "counter" || how === "cash") return "at the school office";
+  if (how === "bank" || how === "transfer" || how === "slip") return "by bank transfer";
+  if (how === "courier") return "to the courier";
+  return how;
+}

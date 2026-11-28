@@ -53,12 +53,14 @@ It survives a refresh, a closed tab, and a flat battery. The rules that keep it 
 
 ## 3. The checkout — `app/checkout/page.tsx`
 
+**A signed-in buyer, or nobody.** The page checks the account cookie on the server and redirects to `/account/sign-in?next=/checkout&reason=buy` when there is none — the bag is kept in the browser, so the trip costs nothing. The email is the account's and is read-only on the form; the name, phone and address are prefilled from the profile, which is why the second checkout of the term is three fields shorter than the first. See [ACCOUNTS.md](ACCOUNTS.md).
+
 A page, not a dialog. The old one was a modal with three fields and a delivery fee that appeared from nowhere; a page has room for the two decisions that change the total, and for the summary to sit beside them so the number never surprises anyone at the last tap.
 
 Three questions, in the order people ask them:
 
 1. **How you'll get it** — collect at school (free) or deliver (fee, "free over X" when it applies). Choosing delivery reveals the address; choosing collection hides it, because asking for a street address from someone walking to the shop is noise.
-2. **Who it's for** — name, email, phone. The email is where the confirmation and every later status go.
+2. **Who it's for** — name and phone, prefilled from the account and editable (a parent may be sending it to a hostel). The email is the account itself: every confirmation, invoice and status follows it.
 3. **How you'll pay** — cash (on delivery or at the counter) or bank transfer.
 
 Then a gold button with the total on it. The button is inside the summary, so "place order" and "LKR 6,000" are the same thing to look at.
@@ -71,6 +73,7 @@ Client components import only from `lib/orders/shared.ts`. The moment one import
 
 `app/api/orders/route.ts`, validated by `createOrderSchema` (zod).
 
+- **No session, no order.** The endpoint answers `401 { needsSignIn: true }` before it reads the body, and the address on the order is the account's — a POST that claims somebody else's email is ignored, not trusted.
 - Prices come from the **database**, never from the request. The body says what and how many; the server decides what it costs.
 - Delivery is recomputed with `deliveryFor`, so a browser that claims "pickup" gets a free order and one that claims to be over the threshold on a 900-rupee bag does not.
 - Stock is taken inside one transaction with `update … where qty >= $4` as the referee: a burst of checkouts cannot oversell, and the losing order is told which line sold out.
@@ -79,6 +82,7 @@ Client components import only from `lib/orders/shared.ts`. The moment one import
 | Response | Meaning |
 | --- | --- |
 | `201 { order, token, email: { queued } }` | placed; `token` is the signature for the order's own link |
+| `401` | no account cookie — sign in and come back |
 | `400` | an unknown product, or a delivery with no address |
 | `409` | a line sold out between the bag and the button |
 | `503` | no database |
@@ -107,9 +111,16 @@ Cancelling returns every counted line to `product_stock` **inside the same trans
 
 `lib/orders/email.ts`, through the same transport as tickets (Resend if `RESEND_API_KEY`, else SMTP, else "not configured" and a line in the log).
 
-- **Placed** — the reference, the items, the bank panel for a transfer, the pickup note or the address, and a button back to the order.
-- **Every status change** — sent from `moveOrderAction` after the move, so the buyer is told the same day the office presses the button.
+The confirmation is **a designed message, not a bill**. It follows the ticket mail — the crest on navy in a white disc, a gold tile carrying the status and the reference, the items with their photographs, three facts across, the journey as a progress strip, the address or the pickup note, the bank panel when it is a transfer, and one wide gold button — because a parent who has just bought a blazer should not receive a spreadsheet with a total at the bottom. The bill itself is the **attached PDF** (`lib/orders/invoice.ts`), which is a document, not a web page.
+
+- **Placed / pending** — the message above, plus `invoice-<reference>.pdf` attached.
+- **Paid** — "payment received", the invoice again, now marked paid.
+- **Every other status** — the same design, one line of news, no attachment (a shipping notice with a bill in it is noise).
 - **Cancelled** — with the reason, if the office typed one.
+
+The invoice is drawn with `pdf-lib`, not screenshotted: a navy masthead with the school's uploaded crest (or an `STC` monogram when none is set), billed-to and deliver-to blocks, a status chip, one row per item with a **thumbnail of the photograph**, totals and the amount due box, the bank details or the cash note, a QR code back to the live order, the `order_events` timeline, and a footer with page numbers. Long orders flow onto a second page with the masthead repeated and the rows kept whole. If a picture will not embed, the row keeps its words — a document that refuses to print is worse than one without a photograph.
+
+Product photographs and the crest travel **inside** the mail (`cid:` parts, normalised through sharp: crest → transparent PNG, items → 240 px JPEG). Nothing is fetched from the network during a send; a mail client that blocks remote images still shows the whole thing.
 
 Two rules learned the hard way:
 
@@ -118,19 +129,29 @@ Two rules learned the hard way:
 
 Every attempt is written to `email_log` with `kind = 'order'`, which is what **Admin → Email log** shows.
 
+**Admin → the order page → Preview email** (`/admin/orders/<ref>/email`) renders the exact message from the same builder, with the attachment list in the response headers — the answer to "what did they actually get?" without asking a parent for a screenshot. Two details make the preview worth trusting: the `cid:` images are pasted in as data URIs (a browser cannot resolve `cid:`, so the photographs used to show up as their alt text), and with no `kind` it shows the mail for the order **as it stands** — a preview of a paid order that still says "waiting for payment" only confuses the office. `?kind=placed` is the copy from the till. **Invoice PDF** beside it downloads the document the buyer was sent.
+
+The crest on the masthead is the school's uploaded logo when there is one and the built-in shield (`public/brand/crest.png`, rasterised from the storefront's own crest) when there is not — a fresh install, or a development database, still sends a letter with the crest on it. The same file is the fallback on the invoice.
+
 ---
 
 ## 7. The buyer's page — `/order/[reference]?t=…`
 
-The link in the email carries a signature: `HMAC("order:" + reference)`, 16 characters, in `lib/orders/sign.ts`. A reference alone opens the lookup form instead of the order — a five-digit number is guessable, and the page shows an address and a phone number.
+Two ways in, both narrow:
+
+- the signed link in the email — `HMAC("order:" + reference)`, 16 characters, in `lib/orders/sign.ts`;
+- a signed-in account that owns the order (`orderBelongsTo`).
+
+A bare reference opens neither: knowing `STC-01042` is not knowing somebody's address, and the page now offers a sign-in door rather than a reference-and-email lookup. `/order` itself redirects — to `/account?tab=orders` when signed in, to `/account/sign-in?reason=track` when not.
 
 - Progress is drawn per way of receiving: placed → paid → packed → on the way → delivered, or → ready → collected.
 - A transfer that is still pending shows the bank panel, a **slip uploader**, and a WhatsApp button with the reference already in the message.
 - History is the `order_events` timeline, newest first.
+- **Invoice PDF** downloads the same document that was attached to the email.
 
 `POST /api/orders/[reference]/proof` takes the slip as multipart, checks the signature, re-encodes the image through sharp (so a "photo" that is a `.exe` is refused), and records the path on the order. The office sees the slip on the order's page.
 
-No account, no password. The pair that opens an order is the reference plus the email it was bought with: `/order` asks for both, and a wrong email is a 404, not a wrong answer.
+`GET /order/<ref>/invoice?t=<signature>` serves the PDF. It accepts the signed link or the owner's account cookie and answers **403** to anything else — a bare reference included.
 
 ---
 
@@ -182,6 +203,6 @@ select table_name, string_agg(column_name, ', ' order by ordinal_position)
 QA_MODULES=/tmp/qaenv/node_modules QA_LIBS=/tmp/al/lib node qa/orders.mjs
 ```
 
-22 checks: the bag surviving a refresh, the fee and the free-over threshold and pickup being free, a delivery placed end to end, a transfer with a slip uploaded from the buyer's own page, the signature requirement, the lookup by reference and email, and on the office side the list, the slip image, "Payment received", the packing slip, cancelling with a reason, and the delivery fee being editable and obeyed. It puts the fee back where it found it.
+**33 checks.** The new front half is the account gate: "Track my order" opens a sign-in dialog for a stranger, `/checkout` redirects to sign-in, a new account is created and lands back in the checkout, the account opens empty, and a heart saves a favourite to the account. Then the older path: the bag surviving a refresh, the fee and the free-over threshold and pickup being free, a delivery placed end to end, a transfer with a slip uploaded from the buyer's own page, a bare reference refused, a signed-out `/order` redirected, the buyer signing back in to find the order, the invoice downloading as a real PDF and answering 403 to a stranger. On the office side: the list, the slip image, "Payment received", the packing slip, the invoice, the email preview (with its attachments named in the header), cancelling with a reason, and the delivery fee being editable and obeyed. It puts the fee back where it found it.
 
 Run it against `npm start` rather than `next dev`: in dev the first request to each route compiles it, and a 30-second compile looks exactly like a hang.

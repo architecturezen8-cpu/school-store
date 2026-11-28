@@ -140,7 +140,10 @@ function ticketToken() {
   return randomBytes(16).toString("base64url");
 }
 
-export async function createBooking(input: BookingInput): Promise<Booking> {
+export async function createBooking(
+  input: BookingInput,
+  options: { customerId?: string } = {}
+): Promise<Booking> {
   const parsed = bookingSchema.parse(input);
 
   return transaction(async (c) => {
@@ -180,9 +183,9 @@ export async function createBooking(input: BookingInput): Promise<Booking> {
 
     const ref = reference();
     const { rows } = await c.query<{ id: string }>(
-      `insert into bookings (reference, event, name, email, phone, total)
-       values ($1, $2, $3, $4, $5, $6) returning id`,
-      [ref, parsed.event, parsed.name, parsed.email, parsed.phone, total]
+      `insert into bookings (reference, event, name, email, phone, total, customer_id)
+       values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+      [ref, parsed.event, parsed.name, parsed.email, parsed.phone, total, options.customerId ?? null]
     );
     const bookingId = rows[0].id;
 

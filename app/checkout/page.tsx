@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import CheckoutView from "@/components/CheckoutView";
 import { getOrderSettings } from "@/lib/order-settings";
+import { currentCustomer, identityOf } from "@/lib/customers";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,23 @@ export const metadata: Metadata = {
  * again on the way in.
  */
 export default async function CheckoutPage() {
+  /*
+    Buying is an account action now.
+
+    The shop used to sell to anybody who could type an email, and the order page
+    was opened with the reference plus that address. The moment orders gained
+    bank slips, addresses and a tracking history, "anybody with the reference"
+    stopped being an acceptable key — so the checkout asks who you are *before*
+    it asks what you want, and the account owns everything that follows.
+
+    `next=/checkout` means a buyer who signs in here lands back on this page with
+    their bag still in the browser.
+  */
+  const customer = await currentCustomer();
+  if (!customer) {
+    redirect(`/account/sign-in?next=${encodeURIComponent("/checkout")}&reason=buy`);
+  }
+
   const settings = await getOrderSettings();
-  return <CheckoutView settings={settings} />;
+  return <CheckoutView settings={settings} customer={identityOf(customer)} />;
 }

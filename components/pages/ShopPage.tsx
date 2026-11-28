@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Eye, Heart, Star } from "lucide-react";
+import { Check, ChevronDown, Eye, Star } from "lucide-react";
+import FavouriteButton from "@/components/account/FavouriteButton";
 import { getCategoryName, type Category, type Product } from "@/data/seed";
 import type { ShopFilter } from "@/lib/catalog";
 import { lkr } from "@/lib/format";
@@ -164,14 +165,8 @@ export function ShopProductCard({
             </span>
           )}
 
-          {/* wishlist */}
-          <button
-            onClick={(e) => e.preventDefault()}
-            aria-label={`Save ${product.name}`}
-            className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full text-white transition-colors hover:text-gold"
-          >
-            <Heart size={17} />
-          </button>
+          {/* the heart: saved to the account, or a way to sign in and save it */}
+          <FavouriteButton slug={product.slug} name={product.name} variant="card" />
 
           {/* bottom action bar */}
           <div className="absolute inset-x-0 bottom-0 flex items-center gap-2.5 p-3 translate-y-[130%] transition-transform duration-500 ease-out group-hover:translate-y-0 max-sm:translate-y-0">
