@@ -23,11 +23,17 @@ Three ways to pay, two ways to receive, and one delivery fee, all decided in **A
 | `deliveryFee` | charged on a delivery under the threshold | LKR 400 |
 | `freeOver` | deliveries at or above this are free; `0` disables it | LKR 5,000 |
 | `holdHours` | how long an unpaid transfer keeps its stock; `0` never expires | 48 |
-| `bankName` / `bankBranch` / `bankAccountName` / `bankAccountNumber` | shown on the checkout, the email, the order page | demo placeholders |
+| `bankName` / `bankBranch` / `bankAccountName` / `bankAccountNumber` | shown on the checkout, the email, the order page | empty — see below |
 | `whatsapp` | digits with the country code, for a `wa.me` link | `94770000000` |
 | `pickupNote` | where and when to collect, in the school's words | weekdays 8–3 |
 
 Nothing about money is hardcoded. `deliveryFor(subtotal, fulfilment, settings)` is the only place the arithmetic lives, and both the checkout (to show a total) and `createOrder` (to charge one) call it with the same settings.
+
+**No account, no transfer.** The defaults leave the bank fields empty on purpose. A
+demo account number in a default is a number some parent will transfer two thousand
+rupees into, so until the office has typed the real one the checkout offers cash
+only — and says why, in one sentence. `hasBankDetails()` is the single test for it,
+and the admin card carries the same warning.
 
 **Collecting is always free.** That is the whole point of walking to the school, and a parent standing at the counter should not be charged for a courier who never left the office.
 
@@ -147,7 +153,30 @@ Neither rule applies to a hosted Postgres, where every transaction gets its own 
 
 ---
 
-## 10. Testing it
+## 10. The live database
+
+`db/schema.sql` is the source of truth, and it is idempotent: every `create table`
+is `if not exists` and every column is `add column if not exists`, so applying it to
+a database that is already selling only adds what is missing.
+
+- **Hosted (Supabase, Neon, RDS):** `DATABASE_URL` in the environment, then
+  `npm run db:migrate`. The shop seeds itself on first boot if `products` is empty.
+- **Embedded:** nothing to do — `.pglite/` is created and kept up to date on boot.
+
+The Supabase project for this shop had the tables from an earlier round but not the
+order columns this round added (`fulfilment`, `payment_method`, the address fields,
+`proof`, `hold_until`, `paid_via`) nor the `ready`/`collected` states. That is the
+migration `order_fulfilment_payment_and_shop_settings`. A quick way to see the drift
+without a password:
+
+```sql
+select table_name, string_agg(column_name, ', ' order by ordinal_position)
+  from information_schema.columns
+ where table_schema = 'public' and table_name in ('orders', 'site_settings')
+ group by table_name;
+```
+
+## 11. Testing it
 
 ```
 QA_MODULES=/tmp/qaenv/node_modules QA_LIBS=/tmp/al/lib node qa/orders.mjs

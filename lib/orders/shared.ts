@@ -26,12 +26,23 @@ export type OrderSettings = {
   holdHours: number;
 };
 
+/**
+ * What a shop that has never been configured may assume.
+ *
+ * The money shape is a real default — a delivery fee has to be some number, and
+ * 400/5,000 is what the office agreed. The *account* is deliberately empty.
+ *
+ * A demo account number here would be shown to parents on a live site as the
+ * place to send money, and somebody would transfer two thousand rupees into it.
+ * "No account yet" is the only safe value: the checkout then offers cash only
+ * and the admin card says what to do about it.
+ */
 export const DEFAULT_ORDER_SETTINGS: OrderSettings = {
-  bankName: "Bank of Ceylon (demo)",
-  bankBranch: "Matale",
-  bankAccountName: "St. Thomas' College Matale — The Thomian Store",
-  bankAccountNumber: "0000 0000 0000 (demo)",
-  whatsapp: "94770000000",
+  bankName: "",
+  bankBranch: "",
+  bankAccountName: "",
+  bankAccountNumber: "",
+  whatsapp: "",
   pickupNote:
     "Collect from the school shop, weekdays 8.00 a.m. – 3.00 p.m. Bring the order reference.",
   deliveryFee: 400,
