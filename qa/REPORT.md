@@ -45,3 +45,51 @@ packages were added to `package.json`.
   sections. Viewport-by-viewport strips are used instead.
 - `images.pexels.com` is unreachable from this sandbox, so those five remote product
   photos always report as failed here. The local `public/images/*` files all load.
+
+---
+
+# Round: customer accounts, the designed order email, the invoice
+
+The shop stopped selling to guests. What follows is what that cost and what was
+found while paying it.
+
+## What was built
+
+| Area | What it is now |
+| --- | --- |
+| Accounts | `customers` + `customer_favourites`, `customer_id` on orders and bookings; scrypt passwords, a signed cookie, no session table (see `ACCOUNTS.md`) |
+| The gate | `/checkout`, `POST /api/orders`, `POST /api/bookings`, `/account`, `/order/[reference]` and its invoice — all refuse without a session |
+| "Track my order" | signed in → `/account?tab=orders#track`; signed out → a sign-in dialog that remembers where you were going |
+| The account | four tabs — orders with the timeline and invoice, tickets, favourites, profile |
+| The order email | the ticket-mail design: crest on navy, gold status band, items with photographs, three facts, progress strip, address, attached bill |
+| The bill | an A4 invoice drawn with `pdf-lib` — masthead, billed-to/deliver-to, item rows with thumbnails, totals, amount due, bank panel or cash note, QR, timeline, closing panel |
+
+## Bugs found and fixed in this round
+
+| # | Area | Bug | Fix |
+|---|------|-----|-----|
+| 1 | Checkout | The email field was editable, so the confirmation and every later invoice could go to an address that was not the account's. | The email is the account's, printed read-only; `POST /api/orders` takes the address from the session, never the body. |
+| 2 | Order API | `GET /api/orders/<ref>?email=` answered with the buyer's name, phone and street address to anyone who knew a five-digit reference and typed an address into the query string. | Requires the signed `?t=` link or the owning account; otherwise `403`. The orphaned lookup component was deleted with it. |
+| 3 | Order email preview | Every product photograph rendered as its alt text, because a browser cannot resolve `cid:` — the office would have concluded the buyer got a broken message. | The preview rewrites `cid:` to data URIs of the same bytes; the send path still uses real inline parts. |
+| 4 | Order email preview | Always rendered the "placed" mail, so a paid order showed "Waiting for payment" above a progress strip that said PAID. | No `kind` now means the mail for the order's current status; `?kind=placed` is the till copy. |
+| 5 | Order email + invoice | A transfer marked paid by the office printed "Paid · office" — a database value on a document a parent keeps. | `paidViaPhrase()` turns it into "by bank transfer" / "at the school office" / "to the courier", and a transfer always says bank transfer. |
+| 6 | Order email | With no uploaded logo the masthead fell back to the letters "STC" in a circle. | The built-in crest (`public/brand/crest.png`) is the fallback, in the mail and on the invoice. |
+| 7 | Invoice | A column rule struck through the item name and price, thumbnails touched it, and the timeline could print over the QR. | Rows have a 48 pt minimum, thumbnails are inset, and the timeline is placed above the QR's own bottom. |
+| 8 | Invoice | No space for anything under the totals on a one-item order — the page ended in dead white. | A closing panel (exchange policy, thank-you line) is drawn at the foot of every page. |
+| 9 | Account | The order card printed "Delivered" next to the date as the *fulfilment* label, next to a delivery that had not happened. | It says "Delivery" or "Collect at school". |
+| 10 | Footer | "Track my order" pointed at `#track` with nothing listening. | It emits the same event as the navbar, so it opens the account or the sign-in dialog. |
+| 11 | QA harness | Every older suite bought anonymously and would now 401. | `qa/browser.mjs` exports `signUpCustomer()`; ten suites create an account before buying. |
+
+## Re-running the checks
+
+```bash
+QA_MODULES=/tmp/qaenv/node_modules QA_LIBS=/tmp/al/lib QA_STUB_IMAGES=1 \
+  BASE=http://127.0.0.1:3000 node qa/orders.mjs     # 33/33
+```
+
+Green on the production build: `orders` 33/33, `round23` 16/16,
+`booking-delete` 11/11, `email-log` 13/13, `stock` 12/12, `admin-palette`
+27/27, `schema-guard` 12/12.
+
+`stock` and `round23` want a database whose shelf has not been sold down —
+`rm -rf .pglite` before them, with the server stopped.

@@ -14,17 +14,31 @@ Next.js 16 (App Router) · React 19 · Tailwind CSS v4 · Postgres.
 | `/shop` | Full catalogue with category filter + sorting |
 | `/shop/[category]` | A single collection (e.g. `/shop/badges`) |
 | `/product/[slug]` | Product detail — gallery, options, reviews |
-| `/checkout` | Bag → order: collect or deliver, cash or transfer (see `ORDERS.md`) |
-| `/order/[reference]` | The buyer's own order page — status, slip upload, history |
-| `/order` | Find an order with its reference and the email it was bought with |
+| `/checkout` | Bag → order: collect or deliver, cash or transfer — signed-in buyers only (see `ORDERS.md`) |
+| `/account` | The customer's own account — orders and tracking, tickets, favourites, profile (see `ACCOUNTS.md`) |
+| `/account/sign-in` | Sign in, with the reason you were sent here |
+| `/order/[reference]` | The buyer's own order page — status, slip upload, history, invoice |
+| `/order` | A door, not a form: → the account list, or → sign-in |
 | `/tickets` | Events, live countdowns and ticket booking |
 | `/admin` | Store admin — orders, the shelf, stocks, tickets, the gate, the tab icon |
 | `/api/orders` | `POST` place an order |
-| `/api/orders/[reference]` | `GET` track an order (needs `?email=`) |
+| `/api/orders/[reference]` | `GET` track an order (the signed `?t=` link, or the owning account) |
+| `/api/account/sign-up` | `POST` create an account · `sign-in`, `sign-out`, `profile`, `password` alongside |
+| `/api/favourites` | `PUT` save a product to the account's wishlist |
 | `/api/orders/[reference]/proof` | `POST` upload a bank-transfer slip (signed link only) |
 | `/api/bookings` | `POST` reserve event tickets |
 
 Old `#/shop`, `#/product/…` links still land on the right page.
+
+## The documents
+
+| File | Covers |
+| --- | --- |
+| **[ACCOUNTS.md](ACCOUNTS.md)** | Customer accounts — the table, the password hash, the cookie, the gate on buying, favourites, "Track my order" |
+| **[ORDERS.md](ORDERS.md)** | Buying — bag, checkout, the status machine, the order email and its invoice PDF, the office's screens |
+| **[TICKETS.md](TICKETS.md)** | Events — tiers, seats, QR tickets, the gate app |
+| **[SUPABASE.md](SUPABASE.md)** | The live Postgres project and its migrations |
+| **[DEPLOY.md](DEPLOY.md)** | Vercel, environment variables, mail |
 
 ## Local setup
 

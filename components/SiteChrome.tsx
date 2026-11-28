@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import SearchOverlay from "@/components/SearchOverlay";
 import CartDrawer from "@/components/CartDrawer";
 import TrackOrderModal from "@/components/TrackOrderModal";
 import { onOpenSearch, onOpenTrack, useRouteName } from "@/lib/nav";
-import { usePathname } from "next/navigation";
+import { useCustomer } from "@/components/context/CustomerContext";
+import { usePathname, useRouter } from "next/navigation";
 import type { Product } from "@/data/seed";
 
 /**
@@ -29,6 +30,19 @@ export default function SiteChrome({
   const [trackOpen, setTrackOpen] = useState(false);
   const routeName = useRouteName();
   const pathname = usePathname();
+  const router = useRouter();
+  const { signedIn } = useCustomer();
+
+  /**
+   * "Track my order", in one place for the navbar, the footer and the mobile
+   * menu. Signed in it is a link to the account's tracking section; signed out it
+   * is the dialog that explains why and signs them in. It never opens a public
+   * reference lookup — orders are not public any more.
+   */
+  const openTrack = useCallback(() => {
+    if (signedIn) router.push("/account?tab=orders#track");
+    else setTrackOpen(true);
+  }, [signedIn, router]);
 
   // The admin is a separate app: no navbar, no footer, no bag. Bailing out
   // before the hooks below would break the rules of hooks, so the early return
@@ -37,7 +51,7 @@ export default function SiteChrome({
 
   // Pages open the search overlay through this event — see lib/nav.tsx.
   useEffect(() => onOpenSearch(() => setSearchOpen(true)), []);
-  useEffect(() => onOpenTrack(() => setTrackOpen(true)), []);
+  useEffect(() => onOpenTrack(openTrack), [openTrack]);
 
   if (isAdmin) return <>{children}</>;
 
@@ -51,7 +65,7 @@ export default function SiteChrome({
 
       <Navbar
         onSearch={() => setSearchOpen(true)}
-        onTrack={() => setTrackOpen(true)}
+        onTrack={openTrack}
         active={routeName}
       />
 

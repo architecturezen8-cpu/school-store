@@ -15,7 +15,7 @@
  * Temporary QA script, not part of the app.
  */
 import { mkdirSync } from "node:fs";
-import { open, shot } from "./browser.mjs";
+import { open, shot, signUpCustomer } from "./browser.mjs";
 
 const BASE = process.env.BASE ?? "http://localhost:3000";
 const OUT = process.env.OUT ?? "/tmp/booking-delete";
@@ -38,6 +38,9 @@ async function step(name, fn) {
 const flat = (t) => (t ?? "").replace(/\s+/g, " ").trim();
 
 const { browser, page } = await open({ width: 1440, height: 1100 });
+
+// Buying needs an account: orders and tickets belong to one.
+await signUpCustomer(page, "booking-delete");
 const pageErrors = [];
 page.on("pageerror", (e) => pageErrors.push(String(e)));
 

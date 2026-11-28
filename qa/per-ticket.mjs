@@ -12,7 +12,7 @@
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
-import { open } from "./browser.mjs";
+import { open, signUpCustomer } from "./browser.mjs";
 
 const QA_MODULES = process.env.QA_MODULES ?? "/tmp/qaenv/node_modules";
 
@@ -59,6 +59,9 @@ const sign = (token) =>
   createHmac("sha256", SECRET).update(`ticket:${token}`).digest("base64url").slice(0, 12);
 
 const { browser, page } = await open({ width: 1280, height: 1000 });
+
+// Buying needs an account: orders and tickets belong to one.
+await signUpCustomer(page, "per-ticket");
 const shots = OUT;
 mkdirSync(shots, { recursive: true });
 

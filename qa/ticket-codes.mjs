@@ -12,7 +12,7 @@
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
-import { open } from "./browser.mjs";
+import { open, signUpCustomer } from "./browser.mjs";
 
 const BASE = process.env.BASE ?? "http://localhost:3000";
 const OUT = process.env.OUT ?? "/tmp/codes19";
@@ -60,6 +60,9 @@ async function step(name, fn) {
 const flat = (t) => (t ?? "").replace(/\s+/g, " ").trim();
 
 const { browser, page } = await open({ width: 1440, height: 1000 });
+
+// Buying needs an account: orders and tickets belong to one.
+await signUpCustomer(page, "ticket-codes");
 
 /* ---------- sign in ---------- */
 await step("admin: sign in", async () => {

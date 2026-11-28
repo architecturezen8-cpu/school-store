@@ -6,6 +6,7 @@ import { hasDatabase } from "@/lib/db";
 import { errorMessage } from "@/lib/errors";
 import { signOrder } from "@/lib/orders/sign";
 import { sendOrderEmail } from "@/lib/orders/email";
+import { currentCustomer } from "@/lib/customers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +17,26 @@ export async function POST(req: Request) {
     return NextResponse.json(
       { error: "The store database is not configured yet, so orders cannot be placed." },
       { status: 503 }
+    );
+  }
+
+  /*
+    No account, no order.
+
+    This is the line that makes the rest of it true: the checkout page redirects
+    politely, but a POST straight to this endpoint used to be enough to place an
+    order with somebody else's email address. The session decides whose order it
+    is, and the address on it is the account's — never the posted one.
+  */
+  const customer = await currentCustomer();
+  if (!customer) {
+    return NextResponse.json(
+      {
+        error:
+          "Sign in to place an order — orders, invoices and tracking live in your account.",
+        needsSignIn: true,
+      },
+      { status: 401 }
     );
   }
 
@@ -35,7 +56,14 @@ export async function POST(req: Request) {
   }
 
   try {
-    const order = await createOrder(parsed.data);
+    const order = await createOrder(
+      {
+        ...parsed.data,
+        email: customer.email,
+        name: parsed.data.name.trim() || customer.name,
+      },
+      { customerId: customer.id }
+    );
 
     /*
       A sale changes the shelf, and the shop's pages are cached for minutes.
@@ -45,6 +73,7 @@ export async function POST(req: Request) {
       offers it. Cheap to do, wrong to skip.
     */
     revalidatePath("/shop");
+    revalidatePath("/account");
     for (const slug of new Set(order.items.map((i) => i.slug))) {
       revalidatePath(`/product/${slug}`);
     }

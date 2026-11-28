@@ -95,6 +95,22 @@ export default async function OrderDetailPage({
                 >
                   <Printer className="h-4 w-4" /> Packing slip
                 </Link>
+                <a
+                  href={`/admin/orders/${encodeURIComponent(order.reference)}/invoice`}
+                  className={buttonClass("secondary")}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Printer className="h-4 w-4" /> Invoice PDF
+                </a>
+                <a
+                  href={`/admin/orders/${encodeURIComponent(order.reference)}/email`}
+                  className={buttonClass("secondary")}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Mail className="h-4 w-4" /> Preview email
+                </a>
                 <form action={resendOrderEmailAction} className="inline">
                   <input type="hidden" name="reference" value={order.reference} />
                   <input type="hidden" name="back" value={back} />

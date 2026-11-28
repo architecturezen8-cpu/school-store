@@ -9,6 +9,9 @@ import { lkr } from "@/lib/format";
 import type { CollegeEvent, Tier } from "@/data/seed";
 import { fullDate } from "@/lib/dates";
 import { errorMessage } from "@/lib/errors";
+import { useCustomer } from "@/components/context/CustomerContext";
+import { usePathname } from "next/navigation";
+import Link from "next/link";
 
 const STEPS = ["Tickets", "Details", "Confirmed"];
 
@@ -48,6 +51,8 @@ export default function TicketBooking({
   event: CollegeEvent | null;
   onClose: () => void;
 }) {
+  const { customer, signedIn } = useCustomer();
+  const pathname = usePathname() ?? "/tickets";
   const [step, setStep] = useState(1);
   const [qty, setQty] = useState<Record<string, number>>({});
   /** Seats left per tier, straight from the database. Missing = use the page. */
@@ -76,16 +81,16 @@ export default function TicketBooking({
   useEffect(() => {
     if (!event) return;
     setStep(1);
-    setName("");
-    setEmail("");
-    setPhone("");
+    setName(customer?.name ?? "");
+    setEmail(customer?.email ?? "");
+    setPhone(customer?.phone ?? "");
     setRef("");
     setTried(false);
     setError(null);
     setLive({});
     const first = event.tiers[0];
     setQty(first && capOf(first, {}) > 0 ? { [first.id]: 1 } : {});
-  }, [event]);
+  }, [event, customer]);
 
   /**
    * Ask the database how many seats are really left, once per open.
@@ -477,38 +482,68 @@ export default function TicketBooking({
               </div>
             </div>
 
-            <div className="mt-6 space-y-3">
-              <Field
-                label="Full name"
-                value={name}
-                onChange={setName}
-                placeholder="A. B. Perera"
-                type="text"
-                invalid={tried && !name.trim()}
-                hint="Please enter the name for the tickets."
-              />
-              <Field
-                label="Email"
-                value={email}
-                onChange={setEmail}
-                placeholder="you@example.lk"
-                type="email"
-                invalid={tried && (!email.trim() || !email.includes("@"))}
-                hint="We send the e-ticket here — check the address."
-              />
-              <Field
-                label="Phone"
-                value={phone}
-                onChange={setPhone}
-                placeholder="+94 7X XXX XXXX"
-                type="tel"
-              />
-            </div>
+            {!signedIn ? (
+              /*
+                No account, no tickets.
 
-            <p className="mt-4 text-[12px] leading-relaxed text-white/60">
-              E-tickets are emailed the moment you book. Show the booking reference at the
-              gate.
-            </p>
+                The gate is here rather than at the API alone, because a parent who
+                has chosen two Grandstand seats should not meet a wall of JSON after
+                pressing "Confirm". The seats stay on screen above this card; the
+                way through is one tap, and coming back costs one more.
+              */
+              <div className="mt-6 rounded-2xl border border-gold/30 bg-gold/[0.06] p-5" data-ticket-signin>
+                <p className="font-display text-lg font-semibold">Sign in to book</p>
+                <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/60">
+                  Tickets are issued to your account — that is how they reach your phone, how
+                  the gate checks them, and where you find them if the email goes astray.
+                </p>
+                <Link
+                  href={`/account/sign-in?next=${encodeURIComponent(pathname)}&reason=tickets`}
+                  className="mt-4 inline-flex items-center gap-2 rounded-full bg-gold px-5 py-3 text-[10px] font-extrabold uppercase tracking-[0.2em] text-ink"
+                >
+                  Sign in or create an account <ArrowRight size={13} />
+                </Link>
+              </div>
+            ) : (
+              <>
+                <p className="mt-4 text-[11.5px] text-white/35">
+                  Booking as <span className="text-white/65">{customer?.email}</span>
+                  {customer?.name ? ` · ${customer.name}` : ""}
+                </p>
+                <div className="mt-4 space-y-3">
+                  <Field
+                    label="Full name"
+                    value={name}
+                    onChange={setName}
+                    placeholder="A. B. Perera"
+                    type="text"
+                    invalid={tried && !name.trim()}
+                    hint="Please enter the name for the tickets."
+                  />
+                  <Field
+                    label="Email"
+                    value={email}
+                    onChange={setEmail}
+                    placeholder="you@example.lk"
+                    type="email"
+                    invalid={tried && (!email.trim() || !email.includes("@"))}
+                    hint="Your account email — the e-ticket goes here."
+                  />
+                  <Field
+                    label="Phone"
+                    value={phone}
+                    onChange={setPhone}
+                    placeholder="+94 7X XXX XXXX"
+                    type="tel"
+                  />
+                </div>
+
+                <p className="mt-4 text-[12px] leading-relaxed text-white/60">
+                  E-tickets are emailed the moment you book. Show the booking reference at the
+                  gate.
+                </p>
+              </>
+            )}
 
             {error && (
               <p
@@ -528,6 +563,7 @@ export default function TicketBooking({
               >
                 <ArrowLeft size={15} />
               </button>
+              {signedIn && (
               <button
                 onClick={advance}
                 disabled={busy}
@@ -543,6 +579,7 @@ export default function TicketBooking({
                   </>
                 )}
               </button>
+              )}
             </div>
           </div>
         )}

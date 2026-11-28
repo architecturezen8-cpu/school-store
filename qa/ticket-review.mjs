@@ -7,7 +7,7 @@
  */
 import fs, { readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
-import { open } from "./browser.mjs";
+import { open, signUpCustomer } from "./browser.mjs";
 
 
 /** Reads a value out of .env.local, so the script agrees with the server it tests. */
@@ -45,6 +45,9 @@ const PASSWORD = fromEnvFile("ADMIN_PASSWORD") || "thomian2026";
 fs.mkdirSync(OUT, { recursive: true });
 
 const { browser, page, errors } = await open({ width: 1440, height: 1000 });
+
+// Buying needs an account: orders and tickets belong to one.
+await signUpCustomer(page, "ticket-review");
 const where = [];
 page.on("console", (m) => {
   if (m.type() === "error") where.push(page.url().replace(BASE, "") + " → " + m.text().slice(0, 160));

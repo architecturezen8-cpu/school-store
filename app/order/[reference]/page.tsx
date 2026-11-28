@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, Check, MessageCircle, Package, Store, Truck } from "lucide-react";
 import {
   getOrder,
+  orderBelongsTo,
   orderTimeline,
   STATUS_LABEL,
   PAYMENT_LABEL,
@@ -13,7 +14,8 @@ import { verifyOrderSignature, signOrder } from "@/lib/orders/sign";
 import { getOrderSettings, hasBankDetails, whatsappDigits } from "@/lib/order-settings";
 import { lkr } from "@/lib/format";
 import OrderProofUpload from "@/components/OrderProofUpload";
-import OrderLookup from "@/components/OrderLookup";
+import { currentCustomer } from "@/lib/customers";
+import { ReceiptText } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +82,58 @@ function when(iso: string): string {
   });
 }
 
+/**
+ * "Sign in to see this order."
+ *
+ * The order page used to fall back to a reference-and-email lookup. That was the
+ * right fallback while orders were public things; now that an order carries an
+ * address, a slip and a history, the honest answer to a bare reference is a door
+ * to the account — which also happens to be where the link works from.
+ */
+function SignInForOrder({
+  reference,
+  next,
+  note,
+  tone = "normal",
+}: {
+  reference: string;
+  next: string;
+  note: string;
+  tone?: "normal" | "error";
+}) {
+  return (
+    <main className="mx-auto w-full max-w-lg px-4 pb-24 pt-32 sm:px-6">
+      <div className="rounded-[1.75rem] border border-white/10 bg-navy-900/60 p-7 sm:p-9">
+        <span className="grid h-11 w-11 place-items-center rounded-full bg-gold/15 text-gold">
+          <Package className="h-5 w-5" />
+        </span>
+        <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight">
+          {tone === "error" ? "Order not found" : "Sign in to see this order"}
+        </h1>
+        {reference && (
+          <p className="mt-2 font-display text-lg tracking-[0.12em] text-white/70">{reference}</p>
+        )}
+        <p className="mt-2 text-[13px] leading-relaxed text-white/55">{note}</p>
+
+        <div className="mt-6 flex flex-col gap-2">
+          <Link
+            href={`/account/sign-in?next=${encodeURIComponent(next)}&reason=track`}
+            className="flex items-center justify-center gap-2 rounded-full bg-gold py-3.5 text-[11px] font-extrabold uppercase tracking-[0.22em] text-ink"
+          >
+            Sign in <ArrowLeft className="h-3.5 w-3.5 rotate-180" />
+          </Link>
+          <Link
+            href="/account/register"
+            className="flex items-center justify-center gap-2 rounded-full border border-white/15 py-3.5 text-[11px] font-bold uppercase tracking-[0.2em] text-white/65 transition hover:text-white"
+          >
+            Create an account
+          </Link>
+        </div>
+      </div>
+    </main>
+  );
+}
+
 export default async function OrderPage({
   params,
   searchParams,
@@ -91,15 +145,26 @@ export default async function OrderPage({
   const { t } = await searchParams;
   const ref = decodeURIComponent(reference);
 
-  // A reference is short on purpose, so it is only half a key: the signature in
-  // the email is the other half. Without it the page shows the lookup form
-  // rather than somebody else's address.
-  if (!verifyOrderSignature(ref, t ?? "")) {
+  /*
+    Two ways in, both narrow.
+
+    The signed link in the email (that is what an inbox is for), or a signed-in
+    account that owns the order. A bare reference is still not enough — that was
+    true before accounts and it stays true now.
+  */
+  const customer = await currentCustomer();
+  const owned = customer ? await orderBelongsTo(ref, customer) : false;
+
+  if (!verifyOrderSignature(ref, t ?? "") && !owned) {
     return (
-      <OrderLookup
-        heading="Find your order"
-        note="Open the order from the link in your confirmation email, or enter the reference and the email address you used."
-        initialReference={ref.startsWith("STC-") ? ref : ""}
+      <SignInForOrder
+        reference={ref.startsWith("STC-") ? ref : ""}
+        next={`/order/${encodeURIComponent(ref)}`}
+        note={
+          customer
+            ? "This order is not on your account. Open the link in the confirmation email, or sign in with the email address it was placed with."
+            : "Orders are tracked from your account now. Sign in with the email used at checkout and the order will be waiting."
+        }
       />
     );
   }
@@ -107,9 +172,10 @@ export default async function OrderPage({
   const order = await getOrder(ref);
   if (!order) {
     return (
-      <OrderLookup
-        heading="Order not found"
-        note="There is no order with that reference. Check the email you were sent, or type it again below."
+      <SignInForOrder
+        reference=""
+        next="/account?tab=orders"
+        note="There is no order with that reference. Check the link in the confirmation email, or find every order in your account."
         tone="error"
       />
     );
@@ -325,11 +391,17 @@ export default async function OrderPage({
         >
           Keep shopping
         </Link>
+        <a
+          href={`/order/${encodeURIComponent(order.reference)}/invoice?t=${encodeURIComponent(token)}`}
+          className="inline-flex items-center gap-2 rounded-full border border-white/15 px-6 py-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/60 transition hover:border-gold/40 hover:text-white"
+        >
+          <ReceiptText className="h-3.5 w-3.5" /> Invoice PDF
+        </a>
         <Link
-          href="/order"
+          href="/account?tab=orders"
           className="rounded-full border border-white/15 px-6 py-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/60 transition hover:text-white"
         >
-          Another order
+          My orders
         </Link>
       </div>
     </main>

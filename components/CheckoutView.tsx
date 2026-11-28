@@ -28,6 +28,7 @@ import {
   type Order,
   type OrderSettings,
 } from "@/lib/orders/shared";
+import type { CustomerIdentity } from "@/lib/customers/shared";
 
 /**
  * The checkout, as one page.
@@ -78,20 +79,28 @@ function Step({ n, title, note }: { n: number; title: string; note?: string }) {
   );
 }
 
-export default function CheckoutView({ settings }: { settings: OrderSettings }) {
+export default function CheckoutView({
+  settings,
+  customer,
+}: {
+  settings: OrderSettings;
+  customer: CustomerIdentity;
+}) {
   const router = useRouter();
   const { items, subtotal, clear } = useCart();
   const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
   const [fulfilment, setFulfilment] = useState<"pickup" | "delivery">("delivery");
   const [payment, setPayment] = useState<"cod" | "transfer">("cod");
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [addressLine, setAddressLine] = useState("");
-  const [city, setCity] = useState("");
-  const [district, setDistrict] = useState("Matale");
-  const [postal, setPostal] = useState("");
+  // Prefilled from the account. Email is the account itself and stays read-only:
+  // the confirmation, the invoice and the tickets all follow that address.
+  const [name, setName] = useState(customer.name);
+  const [email] = useState(customer.email);
+  const [phone, setPhone] = useState(customer.phone);
+  const [addressLine, setAddressLine] = useState(customer.addressLine);
+  const [city, setCity] = useState(customer.city);
+  const [district, setDistrict] = useState(customer.district || "Matale");
+  const [postal, setPostal] = useState(customer.postal);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -201,8 +210,8 @@ export default function CheckoutView({ settings }: { settings: OrderSettings }) 
           <h1 className="mt-5 font-display text-3xl font-semibold tracking-tight">Order placed.</h1>
           <p className="mt-2 max-w-lg text-[13.5px] leading-relaxed text-white/60">
             {done.email.queued
-              ? `A confirmation is on its way to ${order.email} — it carries this reference and the link back to your order.`
-              : `Keep this reference safe. The confirmation email could not be sent, so save this page's link or write the reference down.`}
+              ? `A confirmation is on its way to ${order.email} — with your invoice as a PDF attached. It is also in your account, under My orders.`
+              : `Keep this reference safe. The email could not be sent, so the order is in your account instead — My orders, then this reference.`}
           </p>
 
           <div className="mt-6 flex flex-wrap items-center gap-3 rounded-2xl border border-gold/30 bg-gold/[0.06] px-5 py-4">
@@ -461,7 +470,17 @@ export default function CheckoutView({ settings }: { settings: OrderSettings }) 
 
           {/* 2 — who */}
           <section className="rounded-[1.6rem] border border-white/10 bg-navy-900/45 p-6 sm:p-7">
-            <Step n={2} title="Who it's for" note="The confirmation and the receipt go to this email." />
+            <Step n={2} title="Who it's for" note="Taken from your account — change the name or phone if this one is for somebody else." />
+            <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-white/10 bg-black/20 px-4 py-2.5 text-[11.5px] text-white/45">
+              <ShieldCheck size={13} className="text-gold/70" />
+              Signed in as <span className="text-white/75">{customer.email}</span>
+              <Link
+                href="/account/sign-in?next=/checkout"
+                className="ml-auto text-white/45 underline underline-offset-4 hover:text-white"
+              >
+                Switch account
+              </Link>
+            </p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               <label className="block sm:col-span-2">
                 <Label>Full name</Label>
@@ -481,17 +500,17 @@ export default function CheckoutView({ settings }: { settings: OrderSettings }) 
                 <Label>Email</Label>
                 <input
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  readOnly
                   type="email"
                   inputMode="email"
-                  placeholder="you@example.com"
                   aria-label="Email"
                   autoComplete="email"
-                  required
-                  className={`mt-1.5 ${inputBase} ${
-                    touched && missing.email ? "border-red-400/50" : ""
-                  }`}
+                  aria-readonly="true"
+                  className={`mt-1.5 ${inputBase} cursor-not-allowed text-white/55`}
                 />
+                <span className="mt-1 block text-[10.5px] text-white/30">
+                  Your account email — the invoice and updates go here.
+                </span>
               </label>
               <label className="block">
                 <Label hint="so the courier can call">Phone</Label>

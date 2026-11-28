@@ -14,7 +14,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { execSync, spawn } from "node:child_process";
 import net from "node:net";
-import { open } from "./browser.mjs";
+import { open, signUpCustomer } from "./browser.mjs";
 
 const BASE = process.env.BASE ?? "http://localhost:3000";
 const OUT = process.env.OUT ?? "/tmp/maillog20";
@@ -60,7 +60,9 @@ const flat = (t) => (t ?? "").replace(/\s+/g, " ").trim();
 const trapMessages = () => readFileSync(TRAP_LOG, "utf8").split("── message ").slice(1);
 const lastTrap = () => trapMessages().at(-1) ?? "";
 
-const BUYER = `log20+${Date.now().toString(36)}@example.com`;
+// Replaced below by the address of the account this run creates: a booking
+// takes its email from the account, not from the request.
+let BUYER = `log20+${Date.now().toString(36)}@example.com`;
 const HAND = `hand20+${Date.now().toString(36)}@example.com`;
 
 /** The trap is the school's mail server for this run; a closed port is a test
@@ -113,6 +115,9 @@ async function ensureTrap() {
 }
 
 const { browser, page } = await open({ width: 1440, height: 1000 });
+
+// Buying needs an account: orders and tickets belong to one.
+BUYER = await signUpCustomer(page, "email-log");
 
 await step("the test mail server is listening", ensureTrap);
 

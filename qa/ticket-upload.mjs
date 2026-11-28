@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import { createHmac } from "node:crypto";
 import sharp from "sharp";
-import { open } from "./browser.mjs";
+import { open, signUpCustomer } from "./browser.mjs";
 
 const BASE = "http://localhost:3000";
 const OUT = "/tmp/qa-upload";
@@ -27,6 +27,9 @@ await sharp(Buffer.from(svg)).png().toFile(design);
 console.log("design:", (await sharp(design).metadata()).width + "×" + (await sharp(design).metadata()).height);
 
 const { browser, page, errors } = await open({ width: 1440, height: 1200 });
+
+// Buying needs an account: orders and tickets belong to one.
+await signUpCustomer(page, "ticket-upload");
 
 // sign in
 await page.goto(`${BASE}/admin`, { waitUntil: "domcontentloaded" });

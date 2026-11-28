@@ -769,3 +769,57 @@ begin
 
   insert into applied_migrations (name) values ('catalogue-fix-2026-11');
 end $$;
+
+-- ---------- the customer's own account ---------------------------------------
+-- Until this round the shop had no customers, only orders: a buyer typed a name
+-- and an email, and the order remembered them. That is enough to post a parcel
+-- and not enough to *ask about it* — every "where is my order?" started with
+-- finding the confirmation email, and nothing in the shop could tell a parent
+-- what they had bought last term.
+--
+-- So there is an account now. One row per email address, a password hash that
+-- never leaves the server (scrypt, salted, see `lib/customers.ts`), and the
+-- address the courier already knows. Orders and ticket bookings point at it when
+-- they were made while signed in, and are claimed by email when an account is
+-- created with an address that has shopped here before.
+create table if not exists customers (
+  id            uuid primary key default gen_random_uuid(),
+  email         text not null,
+  name          text not null default '',
+  phone         text not null default '',
+  -- scrypt$N$r$p$salt$hash — algorithm and cost travel with the hash, so the
+  -- parameter can be raised later without invalidating anybody's password.
+  password_hash text not null,
+  address_line  text not null default '',
+  city          text not null default '',
+  district      text not null default '',
+  postal        text not null default '',
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+-- Email is the account. Case-insensitive, because nobody types their own address
+-- the same way twice — `Nimal@Example.lk` and `nimal@example.lk` are one person.
+create unique index if not exists customers_email_key on customers (lower(email));
+
+-- Which account placed an order. Null for the orders that were placed before
+-- accounts existed, and for the rare order the office types in by hand.
+alter table orders add column if not exists customer_id uuid references customers (id) on delete set null;
+create index if not exists orders_customer_idx on orders (customer_id, created_at desc);
+
+-- The same for a ticket sale, so the account's "Tickets" tab has something to
+-- show without searching by email at render time.
+alter table bookings add column if not exists customer_id uuid references customers (id) on delete set null;
+create index if not exists bookings_customer_idx on bookings (customer_id, created_at desc);
+
+-- Saved things. A favourite is a product slug and nothing else: the price, the
+-- picture and the stock are read live, so a saved cap cannot go stale or keep
+-- selling at last term's price.
+create table if not exists customer_favourites (
+  customer_id uuid not null references customers (id) on delete cascade,
+  slug        text not null references products (slug) on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (customer_id, slug)
+);
+
+create index if not exists customer_favourites_slug_idx on customer_favourites (slug);

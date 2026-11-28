@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import sharp from "sharp";
 import jsQR from "jsqr";
-import { open } from "./browser.mjs";
+import { open, signUpCustomer } from "./browser.mjs";
 
 /** Reads a value out of .env.local, so the script agrees with the server it tests. */
 function fromEnvFile(key) {
@@ -67,6 +67,9 @@ const small = await design(SMALL, "square-83");
 const good = await design(GOOD, "square-320");
 
 const { browser, page, errors } = await open({ width: 1440, height: 1200 });
+
+// Buying needs an account: orders and tickets belong to one.
+await signUpCustomer(page, "square-rule");
 const results = [];
 const check = (label, ok, detail = "") => {
   results.push(ok);

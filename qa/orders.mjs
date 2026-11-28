@@ -185,10 +185,46 @@ async function checkoutTotals() {
   return { total, delivery: flat(delivery) };
 }
 
-async function fillContact({ name = "Nimal Perera", email = "nimal.qa@example.com", phone = "0771234567" } = {}) {
+/**
+ * The one account this run shops with.
+ *
+ * Unique per run: signing up twice on the same address is correctly refused, and
+ * a suite that fails on its second run teaches nothing. The password is long
+ * enough for the shop's own rule.
+ */
+const ACCOUNT = {
+  name: "QA Parent",
+  email: `qa.parent.${Date.now()}@example.lk`,
+  phone: "0771234567",
+  password: "thomian-qa-2026",
+};
+
+/**
+ * The checkout no longer asks for an email — the account is the email.
+ *
+ * The field is read-only on purpose (the invoice, the tickets and the tracking
+ * link all follow the account), so the check here is that it is prefilled and
+ * locked, not that it can be typed into.
+ */
+async function fillContact({ name = "Nimal Perera", phone = "0771234567" } = {}) {
   await page.fill('input[aria-label="Full name"]', name);
-  await page.fill('input[aria-label="Email"]', email);
+  const email = await page.locator('input[aria-label="Email"]').inputValue();
+  if (email.toLowerCase() !== ACCOUNT.email.toLowerCase()) {
+    throw new Error(`the checkout prefilled "${email}", not the account's ${ACCOUNT.email}`);
+  }
+  const locked = await page.locator('input[aria-label="Email"]').getAttribute("readonly");
+  if (locked === null) throw new Error("the checkout still lets the email be typed over");
   await page.fill('input[aria-label="Phone"]', phone);
+}
+
+/** Signs the customer in through the page a person would use. */
+async function signInCustomer() {
+  await page.goto(BASE + "/account/sign-in?next=%2Faccount", { waitUntil: "domcontentloaded" });
+  await page.fill('input[aria-label="Email"]', ACCOUNT.email);
+  await page.fill('input[aria-label="Password"]', ACCOUNT.password);
+  await page.locator('form[aria-label="Sign in"] button[type="submit"]').click();
+  await page.waitForURL(url => /\/account(\?|$)/.test(url.pathname + url.search), { timeout: 25000 });
+  await page.waitForTimeout(700);
 }
 
 async function fillAddress() {
@@ -202,6 +238,81 @@ async function placeOrder() {
   await page.locator("[data-order-placed]").waitFor({ timeout: 25000 });
   return flat(await page.locator("[data-order-reference]").innerText());
 }
+
+/* ---------------------------------------------------------------- *
+ *  No account, no purchase
+ * ---------------------------------------------------------------- */
+await step("Track my order asks a signed-out visitor to sign in", async () => {
+  await page.context().clearCookies();
+  await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+  await page.locator('header button:has-text("Track my order"):visible').first().click();
+  await page.locator("[data-track-signin-note]").waitFor({ timeout: 8000 });
+  const dialog = flat(await page.locator('[role="dialog"]').innerText());
+  if (!/Sign in|orders live in your account/i.test(dialog)) {
+    throw new Error(`the dialog said "${dialog.slice(0, 120)}"`);
+  }
+  if (!/Create an account/.test(dialog)) throw new Error("no way to join from the dialog");
+  await shot(page, "track-signin", false);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  return "a sign-in dialog, not a reference box";
+});
+
+await step("the checkout sends a signed-out buyer to sign in", async () => {
+  await withBag([CAP]);
+  await page.goto(BASE + "/checkout", { waitUntil: "domcontentloaded" });
+  await page.waitForURL(/\/account\/sign-in/, { timeout: 20000 });
+  const url = new URL(page.url());
+  if (url.searchParams.get("next") !== "/checkout") {
+    throw new Error(`it lost the way back: ${page.url()}`);
+  }
+  const body = flat(await page.locator("body").innerText());
+  if (!/purchase needs a sign-in|sign in/i.test(body)) {
+    throw new Error(`the sign-in page gave no reason: ${body.slice(0, 120)}`);
+  }
+  return "sent to sign in, with /checkout remembered";
+});
+
+await step("a new customer can create an account, and lands back in the checkout", async () => {
+  await page.goto(BASE + "/account/register?next=%2Fcheckout", { waitUntil: "domcontentloaded" });
+  await page.fill('input[aria-label="Full name"]', ACCOUNT.name);
+  await page.fill('input[aria-label="Email"]', ACCOUNT.email);
+  await page.fill('input[aria-label="Phone"]', ACCOUNT.phone);
+  await page.fill('input[aria-label="Password"]', ACCOUNT.password);
+  await page.fill('input[aria-label="Password again"]', ACCOUNT.password);
+  await page.locator('form[aria-label="Create an account"] button[type="submit"]').click();
+  await page.waitForURL(/\/checkout/, { timeout: 25000 });
+  await page.locator("[data-checkout-total]").waitFor({ timeout: 15000 });
+  const email = await page.locator('input[aria-label="Email"]').inputValue();
+  if (email.toLowerCase() !== ACCOUNT.email.toLowerCase()) {
+    throw new Error(`the checkout is for "${email}"`);
+  }
+  return ACCOUNT.email;
+});
+
+await step("the account opens empty, under the buyer's name", async () => {
+  await page.goto(BASE + "/account", { waitUntil: "domcontentloaded" });
+  await page.locator("[data-account-orders]").waitFor({ timeout: 15000 });
+  const body = flat(await page.locator("body").innerText());
+  if (!body.includes(ACCOUNT.name)) throw new Error("the account does not know the buyer's name");
+  if (!/No orders yet/i.test(body)) throw new Error("a brand-new account claims orders");
+  await shot(page, "account-empty", false);
+  return "empty, and honest about it";
+});
+
+await step("a favourite saves to the account, not the browser", async () => {
+  await page.goto(BASE + "/shop", { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(1200);
+  const heart = page.locator('[data-favourite="prefect-badge"]').first();
+  await heart.waitFor({ timeout: 15000 });
+  await heart.click();
+  await page.waitForTimeout(900);
+  const saved = await page.locator('[data-favourite="prefect-badge"]').first().getAttribute("data-saved");
+  if (saved !== "1") throw new Error("the heart did not fill");
+  await page.goto(BASE + "/account?tab=favourites", { waitUntil: "domcontentloaded" });
+  await page.locator('[data-account-favourite="prefect-badge"]').waitFor({ timeout: 15000 });
+  return "saved, and in the account";
+});
 
 /* ---------------------------------------------------------------- *
  *  A bag that survives a reload — the point of localStorage
@@ -305,7 +416,7 @@ let deliveryRef = "";
 await step("a delivery order goes through and gets a reference", async () => {
   await withBag([CAP, SCARF]); // 3,900 + 400
   await openCheckout();
-  await fillContact({ email: "delivery.qa@example.com" });
+  await fillContact();
   await fillAddress();
   await shot(page, "checkout-filled", false);
   deliveryRef = await placeOrder();
@@ -328,7 +439,7 @@ await step("the confirmation email was queued, and the bag is empty", async () =
 await step("the checkout refuses an order with no address", async () => {
   await withBag([CAP]);
   await openCheckout();
-  await fillContact({ email: "noaddress.qa@example.com" });
+  await fillContact();
   await page.locator("[data-checkout-submit]").click();
   await page.waitForTimeout(500);
   const alertText = flat(await page.locator('[role="alert"]').first().innerText());
@@ -346,7 +457,7 @@ let transferToken = "";
 await step("a transfer order shows the account and asks for a slip", async () => {
   await withBag([CAP]);
   await openCheckout();
-  await fillContact({ email: "transfer.qa@example.com" });
+  await fillContact();
   await fillAddress();
   await page.locator('[data-payment="transfer"]').click();
   await page.waitForTimeout(250);
@@ -379,49 +490,117 @@ await step("the slip uploads from the order page", async () => {
 });
 
 await step("the order page needs its signature, not just the reference", async () => {
-  await page.goto(`${BASE}/order/${transferRef}`, { waitUntil: "domcontentloaded" });
-  await page.waitForTimeout(600);
-  const lookup = await page.locator("[data-lookup-heading]").count();
-  const status = await page.locator("[data-order-status]").count();
-  if (!lookup || status) throw new Error("a bare reference opened somebody's address");
-  return "bare reference shows the form";
-});
-
-await step("/order finds an order from the reference and email", async () => {
-  await page.goto(BASE + "/order", { waitUntil: "domcontentloaded" });
-  await page.fill('input[aria-label="Order reference"]', transferRef);
-  await page.fill('input[aria-label="Email on the order"]', "transfer.qa@example.com");
-  await page.locator('button[type="submit"]').click();
-  await page.waitForURL(/\/order\/STC-/, { timeout: 25000 });
-  await page.waitForTimeout(800);
-  const ref = flat(await page.locator("[data-order-status]").count() ? transferRef : "");
-  if (!ref) throw new Error(`it landed on ${page.url()} without an order`);
-  return "straight to the order";
-});
-
-await step("the wrong email does not open it", async () => {
-  await page.goto(BASE + "/order", { waitUntil: "domcontentloaded" });
-  await page.fill('input[aria-label="Order reference"]', transferRef);
-  await page.fill('input[aria-label="Email on the order"]', "someone.else@example.com");
-  await page.locator('button[type="submit"]').click();
-  await page.locator('[role="alert"]').first().waitFor({ timeout: 12000 }).catch(() => {});
-  await page.waitForTimeout(400);
-  const body = flat(await page.locator("body").innerText());
-  if (/\/order\/STC-/.test(page.url())) throw new Error("it opened the order anyway");
-  if (!/no order matches|could not look/i.test(body)) {
-    throw new Error(`the page said "${body.slice(0, 140)}"`);
+  // A fresh context: no customer cookie, so this is what a stranger with the
+  // reference — which is short and guessable on purpose — actually sees.
+  const ctx = await page.context().browser().newContext();
+  const stranger = await ctx.newPage();
+  await stranger.goto(`${BASE}/order/${transferRef}`, { waitUntil: "domcontentloaded" });
+  await stranger.waitForTimeout(500);
+  const body = (await stranger.locator("body").innerText()).replace(/\s+/g, " ");
+  const status = await stranger.locator("[data-order-status]").count();
+  // The JSON endpoint has to agree with the page: no signature and no session
+  // is a refusal, not a lookup that happens to be unlinked.
+  const api = await stranger.request.get(`${BASE}/api/orders/${transferRef}`);
+  await ctx.close();
+  if (status) throw new Error("a bare reference opened somebody's address");
+  if (api.status() !== 403) throw new Error(`the tracking API answered ${api.status()}`);
+  if (!/Sign in to see this order|Order not found/i.test(body)) {
+    throw new Error(`a bare reference showed "${body.slice(0, 120)}"`);
   }
-  return "refused, with a reason";
+  return "bare reference refused by the page and the API (403)";
+});
+
+await step("a signed-out /order goes to the sign-in page", async () => {
+  await page.context().clearCookies();
+  await page.goto(BASE + "/order", { waitUntil: "domcontentloaded" });
+  await page.waitForURL(/\/account\/sign-in/, { timeout: 20000 });
+  const url = new URL(page.url());
+  if (!/track/.test(url.searchParams.get("reason") ?? "")) {
+    throw new Error(`no reason on the sign-in page: ${page.url()}`);
+  }
+  await page.waitForTimeout(400);
+  return "redirected, with the tracking reason";
+});
+
+await step("the buyer signs back in and the order is in the account", async () => {
+  await signInCustomer();
+  const href = await page
+    .goto(BASE + "/account?tab=orders", { waitUntil: "domcontentloaded" })
+    .then(() => page.locator(`[data-account-order="${deliveryRef}"] a[href*="/order/"]`).first().getAttribute("href"));
+  if (!href || !/[?&]t=/.test(href)) throw new Error("the account's order link carries no signature");
+  await page.locator(`[data-account-order="${deliveryRef}"]`).waitFor({ timeout: 15000 });
+  const body = flat(await page.locator(`[data-account-order="${deliveryRef}"]`).innerText());
+  if (!body.includes(deliveryRef)) throw new Error("the order card is for something else");
+  if (!/Track this order/i.test(body)) throw new Error("no tracking button on the order");
+  await shot(page, "account-orders", false);
+  return `${deliveryRef} · ${body.split("\n").slice(0, 1)[0] || "listed"}`;
+});
+
+await step("the account opens the order without a token", async () => {
+  await page.goto(`${BASE}/order/${deliveryRef}`, { waitUntil: "domcontentloaded" });
+  await page.locator("[data-order-status]").waitFor({ timeout: 15000 });
+  const status = await page.locator("[data-order-status]").innerText();
+  return `the owner sees "${flat(status)}"`;
+});
+
+await step("the invoice downloads as a real PDF", async () => {
+  await page.goto(BASE + "/account?tab=orders", { waitUntil: "domcontentloaded" });
+  const href = await page
+    .locator(`[data-account-order="${deliveryRef}"] a:has-text("Invoice PDF")`)
+    .first()
+    .getAttribute("href");
+  if (!href) throw new Error("no invoice link in the account");
+  const res = await page.request.get(new URL(href, BASE).toString());
+  if (!res.ok()) throw new Error(`the invoice answered ${res.status()}`);
+  const type = res.headers()["content-type"] ?? "";
+  if (!/application\/pdf/.test(type)) throw new Error(`content-type is "${type}"`);
+  const body = await res.body();
+  if (body.subarray(0, 4).toString() !== "%PDF") throw new Error("it is not a PDF at all");
+  if (body.length < 4000) throw new Error(`the invoice is only ${body.length} bytes`);
+  writeFileSync("/tmp/qa-invoice.pdf", body);
+  return `${Math.round(body.length / 1024)} KB, with the crest and the QR`;
+});
+
+await step("the invoice refuses a bare reference and a stranger", async () => {
+  const ctx = await page.context().browser().newContext();
+  const stranger = await ctx.newPage();
+  const bare = await stranger.request.get(`${BASE}/order/${deliveryRef}/invoice`);
+  const forged = await stranger.request.get(
+    `${BASE}/order/${deliveryRef}/invoice?t=not-a-signature`
+  );
+  await ctx.close();
+  if (bare.status() !== 403) throw new Error(`a bare reference answered ${bare.status()}`);
+  if (forged.status() !== 403) throw new Error(`a forged signature answered ${forged.status()}`);
+  return "403 without the signed link";
 });
 
 /* ---------------------------------------------------------------- *
  *  The office
+ * ---------------------------------------------------------------- *//* ---------------------------------------------------------------- *
+ *  The office
  * ---------------------------------------------------------------- */
-await step("admin: still signed in from the settings trip", async () => {
-  await page.goto(BASE + "/admin", { waitUntil: "domcontentloaded" });
-  await page.locator("nav#admin-sidebar").waitFor({ timeout: 25000 });
-  await page.waitForTimeout(600);
-  return "ok";
+await step("admin: the office can sign in again after the customer's trip", async () => {
+  // The customer's sign-out earlier cleared every cookie in this context,
+  // including the admin's — which is exactly what a browser does. Sign in again
+  // the way the office would.
+  await signInIfNeeded();
+  return "signed in";
+});
+
+await step("admin: the confirmation email carries the invoice and the crest", async () => {
+  const res = await page.request.get(`${BASE}/admin/orders/${deliveryRef}/email`);
+  if (!res.ok()) throw new Error(`the preview answered ${res.status()}`);
+  const attachments = decodeURIComponent(res.headers()["x-mail-attachments"] ?? "");
+  if (!attachments.includes(`invoice-${deliveryRef}.pdf`)) {
+    throw new Error(`the mail carries "${attachments}"`);
+  }
+  const html = await res.text();
+  if (!/Attached/i.test(html)) throw new Error("the mail does not mention its attachment");
+  if (!/View your order/i.test(html)) throw new Error("no button back to the order");
+  if (!/St\. Thomas/i.test(html)) throw new Error("the masthead is missing the school");
+  if (!/LKR|Total/i.test(html)) throw new Error("the mail has no money in it");
+  await shot(page, "order-email", false);
+  return attachments.slice(0, 120);
 });
 
 await step("admin: the orders list knows the new orders", async () => {

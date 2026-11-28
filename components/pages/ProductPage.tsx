@@ -5,6 +5,7 @@ import { Check, ChevronRight, Minus, Plus, RotateCcw, ShieldCheck, Truck } from 
 import type { Category, Product } from "@/data/seed";
 import { lkr } from "@/lib/format";
 import { useCart } from "@/components/context/CartContext";
+import FavouriteButton from "@/components/account/FavouriteButton";
 import { href } from "@/lib/nav";
 import { ShopProductCard } from "@/components/pages/ShopPage";
 import Reveal from "@/components/Reveal";
@@ -373,6 +374,11 @@ export default function ProductPage({
               >
                 Buy it now
               </button>
+
+              {/* Saving is an account action — the button says so when signed out. */}
+              <div className="mt-3">
+                <FavouriteButton slug={product.slug} name={product.name} />
+              </div>
 
               {/* details list */}
               <div className="mt-10 border-t border-white/10 pt-7">

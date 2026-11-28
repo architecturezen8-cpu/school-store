@@ -1,19 +1,26 @@
-import type { Metadata } from "next";
-import OrderLookup from "@/components/OrderLookup";
+import { redirect } from "next/navigation";
+import { currentCustomer } from "@/lib/customers";
 
-export const metadata: Metadata = {
+export const dynamic = "force-dynamic";
+
+export const metadata = {
   title: "Track your order · The Thomian Store",
-  description: "Find an order with the reference from your confirmation email.",
   robots: { index: false, follow: false },
 };
 
 /**
- * `/order` — the way back in without an account.
+ * `/order` — the old way in, kept as a redirect.
  *
- * The confirmation email's own link is the happy path; this page is for the
- * parent who closed the email, or taps "Track my order" in the footer and has
- * the reference on the fridge door.
+ * Tracking used to live here: type a reference and an email, get the order. It
+ * lives in the account now, so this page has exactly one job — send a visitor to
+ * the right place, signed in or not. Anything that still links to `/order` keeps
+ * working, and nobody is shown a lookup form that no longer opens anything.
  */
-export default function OrderLookupPage() {
-  return <OrderLookup />;
+export default async function OrderLookupPage() {
+  const customer = await currentCustomer();
+  redirect(
+    customer
+      ? "/account?tab=orders"
+      : `/account/sign-in?next=${encodeURIComponent("/account?tab=orders")}&reason=track`
+  );
 }

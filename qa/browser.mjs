@@ -57,6 +57,30 @@ export async function open({ width = 1440, height = 1000 } = {}) {
   return { browser, page, errors };
 }
 
+/**
+ * A customer account for this run, through the API the shop's own form uses.
+ *
+ * Every purchase needs one now — orders and tickets belong to an account — so
+ * each suite that buys something starts by making an account instead of posting
+ * anonymously and getting a 401. Unique per run: signing up twice on one address
+ * is correctly refused, and a suite that fails on its second run teaches nothing.
+ */
+export async function signUpCustomer(page, tag = "qa") {
+  const email = `${tag}.${Date.now()}.${Math.floor(Math.random() * 1000)}@example.lk`;
+  const res = await page.request.post(BASE + "/api/account/sign-up", {
+    data: {
+      name: "QA Parent",
+      email,
+      phone: "0771234567",
+      password: "thomian-qa-2026",
+    },
+  });
+  if (!res.ok()) {
+    throw new Error(`could not create a QA account: ${res.status()} ${await res.text()}`);
+  }
+  return email;
+}
+
 export async function shot(page, name, full = true) {
   await page.waitForTimeout(400);
   try {

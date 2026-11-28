@@ -1,25 +1,24 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { PackageSearch, X } from "lucide-react";
-import { Spinner } from "@/components/Spinner";
-import { errorMessage } from "@/lib/errors";
+import SignInForm from "@/components/account/SignInForm";
+import { useCustomer } from "@/components/context/CustomerContext";
 
 /**
- * The quick way in to an order.
+ * "Track my order" — which is now a door into the account, not a search form.
  *
- * It used to draw the whole journey itself — five steps, the items, the total —
- * which meant two trackers to keep in step with the status machine. Now there is
- * one: this asks the two questions, gets the signed link from the API, and hands
- * over to `/order/<reference>`, where the buyer sees the real thing (including a
- * slip uploader when they owe a transfer).
+ * It used to ask for a reference and an email, look the order up and push the
+ * buyer to `/order/<reference>`. That worked while an order was a public thing
+ * opened by a pair of facts, and it stopped working the moment orders gained
+ * addresses, slips and a history: the tracking page is the account's own
+ * "Track my order" section, and what this dialog does for a signed-out visitor
+ * is explain that and sign them in.
+ *
+ * A signed-in visitor never sees it — the navbar sends them straight to
+ * `/account?tab=orders#track`.
  */
-
-const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
-const STATIC_NOTE =
-  "Order tracking needs the live store server. This is a read-only preview of the catalogue.";
-
 export default function TrackOrderModal({
   open,
   onClose,
@@ -28,19 +27,11 @@ export default function TrackOrderModal({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const [orderId, setOrderId] = useState("");
-  const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const { signedIn } = useCustomer();
 
   useEffect(() => {
-    if (open) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-      setError(null);
-    }
+    if (open) document.body.style.overflow = "hidden";
+    else document.body.style.overflow = "";
     return () => {
       document.body.style.overflow = "";
     };
@@ -54,25 +45,25 @@ export default function TrackOrderModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  // focus the order-ID field as soon as the dialog opens
+  // Signed in already (a stale open, a slow refresh): go where they were going.
   useEffect(() => {
-    if (open) {
-      const t = window.setTimeout(() => inputRef.current?.focus(), 60);
-      return () => window.clearTimeout(t);
+    if (open && signedIn) {
+      onClose();
+      router.push("/account?tab=orders#track");
     }
-  }, [open]);
+  }, [open, signedIn, onClose, router]);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[90] grid place-items-center px-4"
+      className="fixed inset-0 z-[90] grid place-items-center px-4 py-8"
       role="dialog"
       aria-modal="true"
-      aria-label="Track my order"
+      aria-label="Sign in to track your order"
     >
       <div className="absolute inset-0 bg-black/80" onClick={onClose} />
-      <div className="relative w-full max-w-md overflow-hidden rounded-[2rem] border border-white/10 bg-[#070b16] p-8 shadow-[0_40px_120px_rgba(0,0,0,0.7)]">
+      <div className="relative w-full max-w-md overflow-y-auto rounded-[2rem] border border-white/10 bg-[#070b16] p-8 shadow-[0_40px_120px_rgba(0,0,0,0.7)]">
         <div className="pointer-events-none absolute -top-24 left-1/2 h-48 w-72 -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(255,255,255,0.10),transparent)]" />
         <button
           onClick={onClose}
@@ -86,92 +77,22 @@ export default function TrackOrderModal({
           <PackageSearch size={20} />
         </div>
         <h3 className="mt-5 font-display text-3xl font-medium">Track my order</h3>
-        <p className="mt-2 text-sm leading-relaxed text-white/50">
-          Enter the reference from your confirmation email, plus the email it was sent to.
+        <p className="mt-2 text-sm leading-relaxed text-white/50" data-track-signin-note>
+          Orders live in your account now. Sign in and the shop will show you every one of them
+          — with the step it has reached, the invoice, and the way back to the confirmation.
         </p>
 
-        <form
-          aria-label="Track an order"
-          className="mt-6"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setError(null);
-            if (!orderId.trim() || !email.includes("@")) {
-              setError("Add the order reference and the email used at checkout.");
-              return;
-            }
-            setBusy(true);
-            try {
-              const res = await fetch(
-                `${basePath}/api/orders/${encodeURIComponent(
-                  orderId.trim().toUpperCase()
-                )}?email=${encodeURIComponent(email.trim())}`,
-                { headers: { accept: "application/json" } }
-              );
-              // A static host answers unknown paths with its HTML 404 page; tell
-              // the user the store is in preview mode instead of leaking a JSON
-              // parse error.
-              const isJson = res.headers.get("content-type")?.includes("application/json");
-              if (!isJson) throw new Error(STATIC_NOTE);
-              const data = await res.json();
-              if (!res.ok) throw new Error(data?.error ?? "Order not found.");
+        <div className="mt-6">
+          <SignInForm
+            compact
+            reason="track"
+            next="/account?tab=orders"
+            onSuccess={() => {
               onClose();
-              router.push(
-                `${basePath}/order/${encodeURIComponent(data.order.reference)}?t=${encodeURIComponent(
-                  data.token ?? ""
-                )}`
-              );
-            } catch (err) {
-              const message = errorMessage(err);
-              setError(
-                /not valid JSON|Failed to fetch|Unexpected token/i.test(message) ? STATIC_NOTE : message
-              );
-              setBusy(false);
-            }
-          }}
-        >
-          <input
-            ref={inputRef}
-            value={orderId}
-            onChange={(e) => setOrderId(e.target.value)}
-            placeholder="e.g. STC-01042"
-            aria-label="Order reference"
-            className="w-full rounded-full border border-white/15 bg-navy-800 px-5 py-3.5 text-sm tracking-wider text-white outline-none transition placeholder:text-white/50 focus:border-white/40 focus:bg-navy-700"
+              router.push("/account?tab=orders#track");
+            }}
           />
-          <input
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Email used at checkout"
-            aria-label="Email"
-            type="email"
-            className="mt-3 w-full rounded-full border border-white/15 bg-navy-800 px-5 py-3.5 text-sm text-white outline-none transition placeholder:text-white/50 focus:border-white/40 focus:bg-navy-700"
-          />
-          {error && (
-            <p
-              role="alert"
-              className="mt-3 rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-200"
-            >
-              {error}
-            </p>
-          )}
-          <button
-            type="submit"
-            disabled={busy}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-accent py-3.5 text-xs font-bold uppercase tracking-[0.25em] text-ink transition hover:shadow-[0_0_40px_rgba(255,255,255,0.10)] disabled:opacity-60"
-          >
-            {busy ? (
-              <>
-                <Spinner size={14} /> Looking it up…
-              </>
-            ) : (
-              "Track order"
-            )}
-          </button>
-        </form>
-
-        <p className="mt-4 text-center text-[11px] text-white/35">
-          No email to hand? The school office can look it up by your name.
-        </p>
+        </div>
       </div>
     </div>
   );
