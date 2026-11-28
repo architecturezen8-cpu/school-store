@@ -5,6 +5,7 @@ import { databaseProblem } from "@/lib/admin/db-guard";
 import { databaseDown, hasDatabase } from "@/lib/db";
 import { signIn } from "./actions";
 import { listBookings } from "@/lib/bookings";
+import { orderStats } from "@/lib/orders";
 import { listAdminCategories, listAdminProducts } from "@/lib/catalog";
 import { runningLow } from "@/lib/stock";
 import { lkr } from "@/lib/format";
@@ -136,6 +137,11 @@ export default async function AdminPage({
   // Anything nearly gone, products and ticket tiers together. Empty when there
   // is nothing to say, so the overview stays quiet on a healthy shop.
   const low = live ? await runningLow() : [];
+  // The shop's own pulse: somebody bought something, or somebody is waiting for
+  // a transfer to be checked. Both are things the office wants before tickets.
+  const orders = live
+    ? await orderStats()
+    : { newOrders: 0, toPack: 0, onTheWay: 0, done: 0, heldStock: 0, revenue: 0 };
   const lowSoldOut = low.filter((l) => l.left === 0).length;
 
   return (
@@ -235,9 +241,14 @@ export default async function AdminPage({
         </Link>
       )}
 
-      {/* row 2 — four numbers, four equal cells */}
-      <dl className="grid grid-cols-2 gap-3 xl:col-span-4 xl:grid-cols-4">
+      {/* row 2 — the numbers, in equal cells */}
+      <dl className="grid grid-cols-2 gap-3 xl:col-span-4 xl:grid-cols-5">
         <Stat label="Bookings" value={String(bookings.length)} note={`${seats} seats`} />
+        <Stat
+          label="Shop orders"
+          value={String(orders.newOrders + orders.toPack + orders.onTheWay)}
+          note={`${orders.newOrders} waiting for payment`}
+        />
         <Stat label="Admitted" value={String(admitted)} note={`${outstanding} still to come`} />
         <Stat label="Taken" value={lkr(taken)} note="ticket sales" tone="invert" />
         <Stat
