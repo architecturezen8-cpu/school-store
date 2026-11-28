@@ -145,6 +145,28 @@ async function withBag(items) {
   if (stored !== JSON.stringify(items)) throw new Error("the bag was not written");
 }
 
+/** Signs in, unless the browser is already holding the admin cookie. */
+async function signInIfNeeded() {
+  await page.goto(BASE + "/admin", { waitUntil: "domcontentloaded" });
+  if (await page.locator('input[type="password"]').count()) {
+    await page.fill('input[type="password"]', PASSWORD);
+    await page.locator('form:has(input[type="password"]) button[type="submit"]').click();
+  }
+  await page.locator("nav#admin-sidebar").waitFor({ timeout: 25000 });
+  await page.waitForTimeout(500);
+}
+
+/** Opens Settings → Shop & payments and saves the given fields. */
+async function saveShopSettings(fields) {
+  await page.goto(BASE + "/admin/settings#orders", { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(1200);
+  for (const [label, value] of Object.entries(fields)) {
+    await page.fill(`input[aria-label="${label}"]`, value);
+  }
+  await page.locator('button:has-text("Save shop settings")').click();
+  await page.waitForTimeout(3000);
+}
+
 /** Loads the checkout and insists the bag is on it — retries once, for a slow first paint. */
 async function openCheckout() {
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -190,10 +212,56 @@ await step("the bag survives a reload", async () => {
   const lines = await page.locator("[data-checkout-items] li").count();
   if (lines !== 1) throw new Error(`checkout showed ${lines} lines of a one-item bag`);
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForTimeout(700);
+  await page
+    .locator("[data-checkout-items] li")
+    .first()
+    .waitFor({ timeout: 12000 })
+    .catch(() => {});
   const after = await page.locator("[data-checkout-items] li").count();
   if (after !== 1) throw new Error(`the bag did not come back after a reload (${after} lines)`);
   return "1 line, before and after a refresh";
+});
+
+/* ---------------------------------------------------------------- *
+ *  No account, no transfer — and the office fixing that
+ * ---------------------------------------------------------------- */
+await step("a shop with no bank account does not offer a transfer", async () => {
+  await signInIfNeeded();
+  // Explicitly empty: the suite must not care what the last run left behind.
+  await saveShopSettings({
+    Bank: "",
+    Branch: "",
+    "Account name": "",
+    "Account number": "",
+    "WhatsApp number": "",
+  });
+  await withBag([CAP]);
+  await openCheckout();
+  if (await page.locator('[data-payment="transfer"]').count()) {
+    throw new Error("the checkout offers a transfer to an account nobody has entered");
+  }
+  const body = flat(await page.locator("body").innerText());
+  if (!/not published a bank account/i.test(body)) {
+    throw new Error("the page does not say why there is no transfer");
+  }
+  return "cash only, and it says why";
+});
+
+await step("admin: the office enters its account, and the transfer appears", async () => {
+  await saveShopSettings({
+    Bank: "Bank of Ceylon",
+    Branch: "Matale",
+    "Account name": "St. Thomas' College Matale",
+    "Account number": "0071234567",
+    "WhatsApp number": "94770000000",
+  });
+
+  await withBag([CAP]);
+  await openCheckout();
+  if (!(await page.locator('[data-payment="transfer"]').count())) {
+    throw new Error("the checkout still does not offer a transfer after the account was saved");
+  }
+  return "saved, and the checkout shows it";
 });
 
 /* ---------------------------------------------------------------- *
@@ -285,6 +353,7 @@ await step("a transfer order shows the account and asks for a slip", async () =>
   transferRef = await placeOrder();
   const body = flat(await page.locator("body").innerText());
   if (!/Bank of Ceylon/i.test(body)) throw new Error("the placed screen does not show the bank");
+  if (!/0071234567/.test(body)) throw new Error("the placed screen does not show the account number");
   if (!/Upload the slip/i.test(body)) throw new Error("no slip step on a transfer order");
   await page.locator('a:has-text("Upload the slip")').click();
   await page.waitForURL(/\/order\//, { timeout: 25000 });
@@ -348,10 +417,8 @@ await step("the wrong email does not open it", async () => {
 /* ---------------------------------------------------------------- *
  *  The office
  * ---------------------------------------------------------------- */
-await step("admin: sign in", async () => {
+await step("admin: still signed in from the settings trip", async () => {
   await page.goto(BASE + "/admin", { waitUntil: "domcontentloaded" });
-  await page.fill('input[type="password"]', PASSWORD);
-  await page.locator('form:has(input[type="password"]) button[type="submit"]').click();
   await page.locator("nav#admin-sidebar").waitFor({ timeout: 25000 });
   await page.waitForTimeout(600);
   return "ok";

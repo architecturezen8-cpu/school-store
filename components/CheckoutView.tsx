@@ -23,6 +23,7 @@ import { errorMessage } from "@/lib/errors";
 import {
   DISTRICTS,
   PAYMENT_LABEL,
+  hasBankDetails,
   whatsappDigits,
   type Order,
   type OrderSettings,
@@ -108,6 +109,8 @@ export default function CheckoutView({ settings }: { settings: OrderSettings }) 
   }, [fulfilment, subtotal, settings]);
   const total = subtotal + delivery;
   const count = items.reduce((n, i) => n + i.qty, 0);
+  /** Whether a transfer can be offered — see `DEFAULT_ORDER_SETTINGS`. */
+  const bankReady = hasBankDetails(settings);
 
   const missing = {
     name: name.trim().length < 2,
@@ -544,33 +547,51 @@ export default function CheckoutView({ settings }: { settings: OrderSettings }) 
                 </p>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setPayment("transfer")}
-                data-payment="transfer"
-                aria-pressed={payment === "transfer"}
-                className={`rounded-2xl border p-4 text-left transition ${
-                  payment === "transfer"
-                    ? "border-gold/60 bg-gold/[0.07] shadow-[0_0_0_1px_rgba(255,212,68,0.35)]"
-                    : "border-white/10 bg-black/20 hover:border-white/25"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <Building2
-                    className={`h-5 w-5 ${payment === "transfer" ? "text-gold" : "text-white/40"}`}
-                  />
-                  {payment === "transfer" && (
-                    <span className="grid h-5 w-5 place-items-center rounded-full bg-gold text-ink">
-                      <Check size={12} strokeWidth={3} />
-                    </span>
-                  )}
-                </div>
-                <p className="mt-3 text-[14px] font-semibold text-white">Bank transfer</p>
-                <p className="mt-1 text-[11.5px] leading-relaxed text-white/45">
-                  Account details and a slip upload come next
-                </p>
-              </button>
+              {/*
+                Only offered when the school has actually stored an account.
+
+                An empty account is not "we will fill it in later" — it is a
+                parent with a receipt in their hand and nowhere to send it. Cash
+                is always available, so nothing is lost by hiding this.
+              */}
+              {bankReady && (
+                <button
+                  type="button"
+                  onClick={() => setPayment("transfer")}
+                  data-payment="transfer"
+                  aria-pressed={payment === "transfer"}
+                  className={`rounded-2xl border p-4 text-left transition ${
+                    payment === "transfer"
+                      ? "border-gold/60 bg-gold/[0.07] shadow-[0_0_0_1px_rgba(255,212,68,0.35)]"
+                      : "border-white/10 bg-black/20 hover:border-white/25"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <Building2
+                      className={`h-5 w-5 ${payment === "transfer" ? "text-gold" : "text-white/40"}`}
+                    />
+            {payment === "transfer" && (
+                      <span className="grid h-5 w-5 place-items-center rounded-full bg-gold text-ink">
+                        <Check size={12} strokeWidth={3} />
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-3 text-[14px] font-semibold text-white">Bank transfer</p>
+                  <p className="mt-1 text-[11.5px] leading-relaxed text-white/45">
+                    Account details and a slip upload come next
+                  </p>
+                </button>
+              )}
             </div>
+
+            {/* Why there is no transfer option — a missing card with no reason
+                reads as a bug; one sentence turns it into a fact. */}
+            {!bankReady && (
+              <p className="mt-3 rounded-xl border border-white/8 bg-black/20 px-4 py-3 text-[11.5px] leading-relaxed text-white/45">
+                The school has not published a bank account yet, so a transfer cannot be offered —
+                pay cash and the shop will sort the rest.
+              </p>
+            )}
 
             {payment === "transfer" && (
               <p className="mt-3 rounded-xl border border-white/8 bg-black/20 px-4 py-3 text-[11.5px] leading-relaxed text-white/50">
