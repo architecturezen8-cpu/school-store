@@ -52,6 +52,12 @@ Any image, any aspect ratio, PNG/JPEG/WebP up to 8 MB:
   on top of it, equal width and height.
 - That is the whole instruction. The app finds the square itself; there is no
   coordinate form to fill in.
+- **It may be tilted.** A square turned a few degrees — or twenty — is found as a
+  quadrilateral (white regions → convex hull → minimum-area rectangle), and the
+  QR is rotated by the same angle before it is pasted in, about the square's own
+  centre. An upright code in a slanted square left white wedges at two corners
+  and ink at the other two; that is what this replaces. The admin's design list
+  shows the angle it measured, e.g. `QR 330px · 8°`.
 - **How big?** The upload tells you if it is too small, and why. The rule is not
   a fixed pixel count: a QR needs about 5 pixels per module, so a 45-module code
   needs a ~230 px square *in the design's own pixels*, or at least ~18% of the
@@ -446,7 +452,9 @@ layout, a real QR, but not a live booking, so the gate will not admit it. The pa
 says so. Sell one ticket and it switches to your real booking automatically.
 
 **"That design has no white square"** — the upload was refused on purpose. Check
-it is a solid white square, not off-white or a photo of one.
+it is a solid white square, not off-white or a photo of one, and that it is
+square rather than a rectangle (a 2:1 box is refused — the code would sit in it
+with a stripe of white showing on two sides). A tilted square is fine.
 
 **"The white square is only 83px … make it at least 230px"** — the message names
 the size that design needs. Either enlarge the square in the artwork, or upload

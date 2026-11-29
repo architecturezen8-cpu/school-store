@@ -130,18 +130,21 @@ await step("booking modal: the stepper stops at the seats left, and says so", as
 
 /* ---------- 3. the API refuses more than is left ---------- */
 await step("api: four seats when three are left is refused, in words", async () => {
-  const res = await fetch(`${BASE}/api/bookings`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
+  // Through the browser's request context, so the customer cookie from
+  // signUpCustomer travels with it — a bare fetch has no session, and the
+  // booking endpoint correctly answers 401.
+  const res = await page.request.post(`${BASE}/api/bookings`, {
+    data: {
       event: EVENT,
       name: "Seat Cap QA",
       email: `seatcap+${Date.now().toString(36)}@example.com`,
       tiers: [{ id: TIER, qty: 4 }],
-    }),
+    },
   });
   const json = await res.json();
-  if (res.status !== 409) throw new Error(`expected 409, got ${res.status}: ${JSON.stringify(json)}`);
+  if (res.status() !== 409) {
+    throw new Error(`expected 409, got ${res.status()}: ${JSON.stringify(json)}`);
+  }
   if (!new RegExp(`only ${LEFT}`, "i").test(json.error ?? "")) {
     throw new Error("the refusal does not say how many are left: " + json.error);
   }
@@ -151,19 +154,17 @@ await step("api: four seats when three are left is refused, in words", async () 
 /* ---------- 4. booking answers at once, email goes after ---------- */
 await step("booking: answers without waiting for the mail, and never says \"sent\"", async () => {
   const started = Date.now();
-  const res = await fetch(`${BASE}/api/bookings`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
+  const res = await page.request.post(`${BASE}/api/bookings`, {
+    data: {
       event: EVENT,
       name: "Seat Cap QA",
       email: `seatcap+${Date.now().toString(36)}@example.com`,
       tiers: [{ id: TIER, qty: 1 }],
-    }),
+    },
   });
   const json = await res.json();
   const took = Date.now() - started;
-  if (!res.ok) throw new Error(`${res.status}: ${JSON.stringify(json)}`);
+  if (!res.ok()) throw new Error(`${res.status()}: ${JSON.stringify(json)}`);
   if (json.email?.sent !== false) {
     throw new Error(`the response claims a delivery it cannot know about: ${JSON.stringify(json.email)}`);
   }

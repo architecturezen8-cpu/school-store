@@ -7,7 +7,7 @@ import { createHmac } from "node:crypto";
 import sharp from "sharp";
 import { open, signUpCustomer } from "./browser.mjs";
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.BASE ?? "http://localhost:3000";
 const OUT = "/tmp/qa-upload";
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -41,7 +41,7 @@ console.log("signed in:", page.url());
 // upload
 await page.goto(`${BASE}/admin/templates`, { waitUntil: "networkidle" });
 await page.fill('input[name="name"]', "QA Big Match Design");
-await page.fill('input[name="slug"]', "qa-big-match");
+await page.fill('input[name="slug"]', `qa-big-match-${Date.now() % 1000000}`);
 await page.selectOption('select[name="event"]', "the-big-match").catch(() => {});
 const fileInput = page.locator('input[type="file"]');
 await fileInput.setInputFiles(design);
@@ -62,11 +62,19 @@ const res = await page.request.post(`${BASE}/api/bookings`, {
   },
 });
 const body = await res.json();
+if (!res.ok() || !body.booking) {
+  throw new Error(`booking failed: ${res.status()} ${JSON.stringify(body)}`);
+}
 const token = body.booking.token;
-const sig = createHmac("sha256", "local-review-secret-please-change")
-  .update(`ticket:${token}`)
-  .digest("base64url")
-  .slice(0, 22);
+// The booking already returns the signature it was given; re-deriving it here
+// needs TICKET_SECRET, and a copy of the secret in a test is a copy that goes
+// stale the day the real one is rotated.
+const sig =
+  body.booking.signature ??
+  createHmac("sha256", process.env.TICKET_SECRET ?? "local-review-secret-please-change")
+    .update(`ticket:${token}`)
+    .digest("base64url")
+    .slice(0, 22);
 
 const img = await page.request.get(`${BASE}/api/tickets/${token}/image?s=${sig}`);
 const buf = await img.body();

@@ -93,7 +93,7 @@ async function ticketArtworks(tickets: Ticket[]): Promise<{ filename: string; bu
   // image route draws. A sale with no ticket file in the mail is a queue at the
   // gate, and it used to be exactly what a fresh install produced.
   let design: Buffer | null;
-  let square: { x: number; y: number; size: number; confidence: number };
+  let square: { x: number; y: number; size: number; angle: number; confidence: number };
 
   if (template) {
     try {
@@ -103,7 +103,13 @@ async function ticketArtworks(tickets: Ticket[]): Promise<{ filename: string; bu
     } catch {
       return [];
     }
-    square = { x: template.qrX, y: template.qrY, size: template.qrSize, confidence: 1 };
+    square = {
+      x: template.qrX,
+      y: template.qrY,
+      size: template.qrSize,
+      angle: template.qrAngle,
+      confidence: 1,
+    };
   } else {
     // The plain ticket is drawn per seat — it prints the ticket's own code and
     // seat, so using one drawing for a party of four would print the first

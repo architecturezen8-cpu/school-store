@@ -1,23 +1,41 @@
 import sharp from "sharp";
 
 /**
- * Finds the plain white square in an uploaded ticket design.
+ * Finds the plain white square in an uploaded ticket design — whatever angle the
+ * designer tilted it to.
  *
- * The admin drops a white square into their artwork — no pixel coordinates, no
- * guessing in a form. A square is a square: we scan rows of near-white pixels,
- * measure how tall the run is, and keep the largest region that is as wide as it
- * is tall. Padding inside the artwork is fine (the square itself is white, the
- * space around it can be anything), and so is a white square that is not
- * perfectly aligned to the pixel grid.
+ * The admin drops a white square into their artwork; no pixel coordinates, no
+ * guessing in a form. The rule that matters is the shape, not the grid: a good
+ * ticket design often puts the code block on a slant, and pasting an upright QR
+ * into a tilted square looks like a mistake and leaves white wedges at the
+ * corners. So the square is found as a quadrilateral:
+ *
+ *   1. threshold the image to "white / not white" at a working resolution
+ *   2. flood-fill the white regions and keep them apart — the square is one
+ *      region, and a white letterhead or a white margin is another
+ *   3. for each candidate, take the convex hull of its outline and its
+ *      minimum-area enclosing rectangle (rotating calipers)
+ *   4. keep the largest region whose rectangle is square (sides within 15% of
+ *      each other) and whose body actually fills that rectangle — which is what
+ *      separates a square from a circle, a letter or a border
+ *
+ * What comes back is the square's side, its centre (as a bounding box, so old
+ * callers keep working) and the angle it sits at. The QR is then rotated by the
+ * same angle before it is pasted in, so the code is square to the *design*, not
+ * to the page.
  *
  * Returns null when there is no square, and the caller tells the admin to add
  * one — much better than silently pasting a QR somewhere arbitrary.
  */
 
 export type DetectedSquare = {
+  /** Top-left of the axis-aligned bounding box, in design pixels. */
   x: number;
   y: number;
+  /** The square's own side — not the bounding box's, which is longer when tilted. */
   size: number;
+  /** Degrees clockwise from horizontal. 0 for an upright square. */
+  angle: number;
   /** How "square" and how large the accepted candidate was, for diagnostics. */
   confidence: number;
 };
@@ -41,18 +59,173 @@ const CHANNELS = 3;
  */
 export const QUIET_MODULES = 4;
 
-/** True when the pixel at (x, y) is within `threshold` of pure white. */
-function isWhiteAt(
-  data: Buffer,
+/** Detection runs on a smaller copy: a 4K design is the same square at 1200 px. */
+const WORKING_SIDE = 1100;
+
+type Point = { x: number; y: number };
+
+type Component = {
+  id: number;
+  area: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+};
+
+/** Flood-fill the white mask into separate regions, four-connected. */
+function labelRegions(mask: Uint8Array, width: number, height: number) {
+  const labels = new Int32Array(width * height);
+  const stack = new Int32Array(width * height);
+  const components: Component[] = [];
+  let next = 0;
+
+  for (let seed = 0; seed < mask.length; seed++) {
+    if (!mask[seed] || labels[seed]) continue;
+    const id = ++next;
+    let sp = 0;
+    stack[sp++] = seed;
+    labels[seed] = id;
+    let area = 0;
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+
+    while (sp > 0) {
+      const p = stack[--sp];
+      const x = p % width;
+      const y = (p - x) / width;
+      area++;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+
+      if (x > 0 && mask[p - 1] && !labels[p - 1]) {
+        labels[p - 1] = id;
+        stack[sp++] = p - 1;
+      }
+      if (x + 1 < width && mask[p + 1] && !labels[p + 1]) {
+        labels[p + 1] = id;
+        stack[sp++] = p + 1;
+      }
+      if (y > 0 && mask[p - width] && !labels[p - width]) {
+        labels[p - width] = id;
+        stack[sp++] = p - width;
+      }
+      if (y + 1 < height && mask[p + width] && !labels[p + width]) {
+        labels[p + width] = id;
+        stack[sp++] = p + width;
+      }
+    }
+
+    components.push({ id, area, minX, minY, maxX, maxY });
+  }
+
+  return { labels, components };
+}
+
+/** Pixels of one region that touch the outside — the outline, not the fill. */
+function outlineOf(
+  labels: Int32Array,
   width: number,
-  x: number,
-  y: number,
-  threshold: number
-): boolean {
-  const i = (y * width + x) * CHANNELS;
-  return (
-    data[i] >= threshold && data[i + 1] >= threshold && data[i + 2] >= threshold
-  );
+  height: number,
+  c: Component
+): Point[] {
+  const points: Point[] = [];
+  for (let y = c.minY; y <= c.maxY; y++) {
+    for (let x = c.minX; x <= c.maxX; x++) {
+      const p = y * width + x;
+      if (labels[p] !== c.id) continue;
+      const edge =
+        x === 0 ||
+        y === 0 ||
+        x === width - 1 ||
+        y === height - 1 ||
+        labels[p - 1] !== c.id ||
+        labels[p + 1] !== c.id ||
+        labels[p - width] !== c.id ||
+        labels[p + width] !== c.id;
+      if (edge) points.push({ x, y });
+    }
+  }
+  return points;
+}
+
+/** Andrew's monotone chain. */
+function convexHull(points: Point[]): Point[] {
+  if (points.length < 3) return points;
+  const sorted = [...points].sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
+  const cross = (o: Point, a: Point, b: Point) =>
+    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+  const lower: Point[] = [];
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+  const upper: Point[] = [];
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+/** The smallest rectangle that holds the hull, and the angle it sits at. */
+function minAreaRect(hull: Point[]): { width: number; height: number; angle: number } | null {
+  if (hull.length < 4) return null;
+  let best: { width: number; height: number; angle: number; area: number } | null = null;
+
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i];
+    const b = hull[(i + 1) % hull.length];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) continue;
+    const ux = dx / len;
+    const uy = dy / len;
+    const vx = -uy;
+    const vy = ux;
+
+    let uMin = Infinity;
+    let uMax = -Infinity;
+    let vMin = Infinity;
+    let vMax = -Infinity;
+    for (const p of hull) {
+      const u = p.x * ux + p.y * uy;
+      const v = p.x * vx + p.y * vy;
+      if (u < uMin) uMin = u;
+      if (u > uMax) uMax = u;
+      if (v < vMin) vMin = v;
+      if (v > vMax) vMax = v;
+    }
+    const width = uMax - uMin;
+    const height = vMax - vMin;
+    const area = width * height;
+    if (!best || area < best.area) {
+      best = { width, height, angle: (Math.atan2(dy, dx) * 180) / Math.PI, area };
+    }
+  }
+  if (!best) return null;
+  return { width: best.width, height: best.height, angle: best.angle };
+}
+
+/** Fold an angle into (-45, 45]: a square has no front, so 87° is -3°. */
+function tidyAngle(angle: number): number {
+  let a = angle % 90;
+  if (a > 45) a -= 90;
+  if (a <= -45) a += 90;
+  return Math.round(a * 100) / 100;
 }
 
 export async function detectWhiteSquare(
@@ -62,114 +235,84 @@ export async function detectWhiteSquare(
   const threshold = options.threshold ?? 244;
   const minFraction = options.minFraction ?? 0.08;
 
+  const meta = await sharp(input).metadata();
+  const fullW = meta.width ?? 0;
+  const fullH = meta.height ?? 0;
+  if (!fullW || !fullH) return null;
+
+  const scale = Math.min(1, WORKING_SIDE / Math.max(fullW, fullH));
+  const workW = Math.max(1, Math.round(fullW * scale));
+  const workH = Math.max(1, Math.round(fullH * scale));
+
   const { data, info } = await sharp(input)
     .flatten({ background: "#ffffff" }) // a transparent PNG has no "white"
     .removeAlpha()
+    .resize({ width: workW, height: workH, fit: "fill", kernel: "nearest" })
     .raw()
     .toBuffer({ resolveWithObject: true });
 
   const width = info.width;
   const height = info.height;
-  const shortSide = Math.min(width, height);
-  const minSize = Math.max(32, Math.floor(shortSide * minFraction));
-
-  let best: DetectedSquare | null = null;
-
-  // Sample every few pixels: a square that is at least 8% of the short side is
-  // many pixels wide, so a sparse grid cannot miss it, and this stays fast on a
-  // 4K design.
-  const step = Math.max(1, Math.floor(shortSide / 400));
-
-  for (let y = 0; y < height; y += step) {
-    // Once a candidate is found, everything inside it is white and would just
-    // re-derive the same square — skip that band entirely. Without this a
-    // mostly-white design costs seconds, because every scan point inside the
-    // region walks the whole run again.
-    if (best && y >= best.y && y < best.y + best.size) continue;
-
-    for (let x = 0; x < width; x += step) {
-      if (best && x >= best.x && x < best.x + best.size && y >= best.y) {
-        x = best.x + best.size; // jump past the known square's column range
-        continue;
-      }
-      if (!isWhiteAt(data, width, x, y, threshold)) continue;
-
-      // Grow right along this row, then down the first column of the run.
-      let runWidth = 0;
-      while (
-        x + runWidth < width &&
-        isWhiteAt(data, width, x + runWidth, y, threshold)
-      ) {
-        runWidth += 1;
-      }
-      if (runWidth < minSize) continue;
-
-      let runHeight = 0;
-      while (
-        y + runHeight < height &&
-        isWhiteAt(data, width, x, y + runHeight, threshold)
-      ) {
-        runHeight += 1;
-      }
-      if (runHeight < minSize) continue;
-
-      // A square's width and height agree. Allow a few percent of slop for
-      // anti-aliased edges.
-      const size = Math.min(runWidth, runHeight);
-      const skew = Math.abs(runWidth - runHeight) / size;
-      if (skew > 0.06) continue;
-
-      // The run we grew rightwards might start partway into the square if the
-      // scan grid landed on a column that is only white inside the region —
-      // walk left while it stays white to find the true left edge.
-      let left = x;
-      while (
-        left > 0 &&
-        isWhiteAt(data, width, left - 1, y, threshold)
-      ) {
-        left -= 1;
-      }
-      let runWidthLeft = 0;
-      while (
-        left + runWidthLeft < width &&
-        isWhiteAt(data, width, left + runWidthLeft, y, threshold)
-      ) {
-        runWidthLeft += 1;
-      }
-
-      // Same for the top edge.
-      let top = y;
-      while (top > 0 && isWhiteAt(data, width, left, top - 1, threshold)) {
-        top -= 1;
-      }
-      let runHeightUp = 0;
-      while (
-        top + runHeightUp < height &&
-        isWhiteAt(data, width, left, top + runHeightUp, threshold)
-      ) {
-        runHeightUp += 1;
-      }
-
-      const finalSize = Math.min(runWidthLeft, runHeightUp);
-      const finalSkew =
-        finalSize > 0 ? Math.abs(runWidthLeft - runHeightUp) / finalSize : 1;
-      if (finalSize < minSize || finalSkew > 0.06) continue;
-
-      const confidence =
-        (finalSize / shortSide) * (1 - finalSkew) * (1 - (threshold - 240) / 64);
-
-      if (!best || finalSize > best.size) {
-        best = {
-          x: left,
-          y: top,
-          size: finalSize,
-          confidence: Math.max(0, Math.min(1, confidence)),
-        };
-      }
+  const mask = new Uint8Array(width * height);
+  for (let i = 0, p = 0; p < mask.length; p++, i += CHANNELS) {
+    if (data[i] >= threshold && data[i + 1] >= threshold && data[i + 2] >= threshold) {
+      mask[p] = 1;
     }
   }
 
-  return best;
+  const { labels, components } = labelRegions(mask, width, height);
+  const shortSide = Math.min(width, height);
+  const minSize = Math.max(24, Math.floor(shortSide * minFraction));
+
+  let best: (DetectedSquare & { side: number }) | null = null;
+
+  for (const c of components) {
+    const bw = c.maxX - c.minX + 1;
+    const bh = c.maxY - c.minY + 1;
+    if (bw < minSize || bh < minSize) continue;
+    if (c.area < minSize * minSize * 0.5) continue;
+
+    const hull = convexHull(outlineOf(labels, width, height, c));
+    const rect = minAreaRect(hull);
+    if (!rect) continue;
+
+    const side = (rect.width + rect.height) / 2;
+    if (side < minSize) continue;
+
+    // A square's rectangle is a square, and the region fills it. A circle fills
+    // 78% of its box, a letter far less, a border almost none — all refused.
+    const aspect = Math.min(rect.width, rect.height) / Math.max(rect.width, rect.height);
+    const fill = c.area / (rect.width * rect.height);
+    if (aspect < 0.85 || fill < 0.86) continue;
+
+    const angle = tidyAngle(rect.angle);
+    const rad = (Math.abs(angle) * Math.PI) / 180;
+    // The bounding box of a tilted square is longer than its side; the centre is
+    // the same either way, which is what the QR is placed from.
+    const boxSide = side * (Math.cos(rad) + Math.sin(rad));
+    const centreX = (c.minX + c.maxX) / 2;
+    const centreY = (c.minY + c.maxY) / 2;
+
+    const confidence = Math.max(
+      0,
+      Math.min(1, (side / shortSide) * aspect * Math.min(1, (fill - 0.8) / 0.15))
+    );
+
+    if (!best || side > best.side) {
+      best = {
+        x: (centreX - boxSide / 2) / scale,
+        y: (centreY - boxSide / 2) / scale,
+        size: side / scale,
+        angle,
+        confidence,
+        side,
+      };
+    }
+  }
+
+  if (!best) return null;
+  const { side: _side, ...square } = best;
+  return square;
 }
 
 /**
@@ -296,6 +439,14 @@ export async function composeTicket({
    *
    * None of this changes the design: the QR still fills the white square the
    * admin drew, at about 80% of it.
+   *
+   *   · **The square's own angle.** A tilted white square gets a tilted code.
+   *     The QR is rotated by the angle the square sits at, about its own centre,
+   *     then pasted into the square's centre. An upright code in a slanted square
+   *     leaves white wedges at two corners and ink at the other two, which is
+   *     what the office noticed on their own artwork. Rotating with a transparent
+   *     background means only the rotated white square of the QR is painted; the
+   *     artwork between its corners is untouched.
    */
   const MIN_PX_PER_MODULE = 4;
 
@@ -330,6 +481,7 @@ export async function composeTicket({
         x: Math.round(square.x * factor),
         y: Math.round(square.y * factor),
         size: Math.round(square.size * factor),
+        angle: square.angle ?? 0,
         confidence: square.confidence,
       };
     }
@@ -347,19 +499,53 @@ export async function composeTicket({
     .toBuffer();
 
   const meta = await sharp(designBuffer).metadata();
+  const angle = squareOut.angle ?? 0;
+  const rad = (Math.abs(angle) * Math.PI) / 180;
 
-  // Centred in the square, and clamped inside the artwork: a code that overhangs
-  // the white onto dark print has a quiet zone on three sides only.
-  const pad = Math.max(0, Math.floor((squareOut.size - size) / 2));
-  const maxLeft = Math.max(0, (meta.width ?? size) - size);
-  const maxTop = Math.max(0, (meta.height ?? size) - size);
+  // A rotated square is longer across than its side, so the centre — not the
+  // bounding box — is what the code is placed from.
+  const boxSide = squareOut.size * (Math.cos(rad) + Math.sin(rad));
+  const centreX = squareOut.x + boxSide / 2;
+  const centreY = squareOut.y + boxSide / 2;
+
+  /**
+   * Rotated at 3× and brought back down.
+   *
+   * sharp rotates with interpolation, so turning a 40-module code by 9° at its
+   * final size sands the module edges; rotating big and resampling down keeps
+   * them square while the corners get a clean anti-aliased edge. The background
+   * is transparent, so only the rotated white square of the code is painted onto
+   * the artwork — the four triangular gaps outside it keep the print underneath.
+   */
+  let stamp = scaled;
+  if (Math.abs(angle) > 0.05) {
+    const big = size * 3;
+    stamp = await sharp(scaled)
+      .resize(big, big, { kernel: "nearest" })
+      .rotate(angle, { background: { r: 255, g: 255, b: 255, alpha: 0 } })
+      .png()
+      .toBuffer();
+    stamp = await sharp(stamp)
+      .resize(size, size, { fit: "inside", kernel: "lanczos3" })
+      .png()
+      .toBuffer();
+  }
+
+  const stampMeta = await sharp(stamp).metadata();
+  const stampW = stampMeta.width ?? size;
+  const stampH = stampMeta.height ?? size;
+
+  // Clamped inside the artwork: a code that overhangs the white onto dark print
+  // has a quiet zone on three sides only.
+  const maxLeft = Math.max(0, (meta.width ?? stampW) - stampW);
+  const maxTop = Math.max(0, (meta.height ?? stampH) - stampH);
 
   const image = await sharp(designBuffer)
     .composite([
       {
-        input: scaled,
-        left: Math.min(squareOut.x + pad, maxLeft),
-        top: Math.min(squareOut.y + pad, maxTop),
+        input: stamp,
+        left: Math.min(Math.max(0, Math.round(centreX - stampW / 2)), maxLeft),
+        top: Math.min(Math.max(0, Math.round(centreY - stampH / 2)), maxTop),
       },
     ])
     .toFormat(format, format === "jpeg" ? { quality: 95 } : {})

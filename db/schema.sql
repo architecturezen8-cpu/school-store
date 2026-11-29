@@ -257,12 +257,18 @@ create table if not exists ticket_templates (
   qr_x       integer not null,
   qr_y       integer not null,
   qr_size    integer not null check (qr_size > 0),
+  -- How far the white square is tilted, in degrees clockwise. 0 = upright. The
+  -- QR is rotated by this before it is pasted in, so a slanted square gets a
+  -- slanted code instead of white wedges at two corners.
+  qr_angle   double precision not null default 0,
   -- Optional font for the recipient's name/seat line; empty = default
   font       text not null default '',
   is_active  boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table ticket_templates add column if not exists qr_angle double precision not null default 0;
 
 create index if not exists ticket_templates_event_idx on ticket_templates (event) where is_active;
 

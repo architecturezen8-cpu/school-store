@@ -137,6 +137,10 @@ export default async function TemplatesPage({
                 <span className="text-strong">Nothing on top.</span> No logo, no text and no
                 texture inside the square.
               </li>
+              <li>
+                <span className="text-strong">Any angle.</span> The square does not have to be
+                straight — a tilted one is measured, and the code is turned to sit square in it.
+              </li>
             </ul>
           </Panel>
         </div>
@@ -164,6 +168,7 @@ export default async function TemplatesPage({
                   </div>
                   <p className="mt-1 text-[11px] text-muted">
                     {t.event ?? "all events"} · {t.width}×{t.height} · QR {t.qrSize}px
+                    {Math.round(t.qrAngle ?? 0) !== 0 ? ` · ${Math.round(t.qrAngle)}°` : ""}
                   </p>
                   <div className="mt-3 flex items-center gap-2">
                     <form action={toggleTemplateAction}>

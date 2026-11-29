@@ -93,3 +93,75 @@ Green on the production build: `orders` 33/33, `round23` 16/16,
 
 `stock` and `round23` want a database whose shelf has not been sold down —
 `rm -rf .pglite` before them, with the server stopped.
+
+---
+
+# Round: the invoice, redrawn — and tilted ticket squares
+
+Two things the office asked for in their own words: *the invoice does not look
+clean next to the ticket receipt*, and *the QR should sit in the square even when
+the square is slanted*.
+
+## The invoice
+
+Rebuilt in `lib/orders/invoice.ts`, from the ticket receipt's grammar rather than
+from a poster's:
+
+- **one typeface** — Helvetica regular / bold / oblique, no serif, no script;
+- one navy rule at the top edge and one gold hairline under it, and nothing else
+  that is decoration;
+- a header that says what the document is, for whom, and on what date;
+- an item table with the photograph, the variant, the quantity, the unit price
+  and the amount on one band, with a hairline between rows;
+- totals right-aligned under the amounts; the amount due in the status colour —
+  green when paid, red when cancelled;
+- how to pay in sentences, with the bank rows only when a transfer is actually
+  possible;
+- the QR, the timeline, the buyer's note and the closing panel **placed from the
+  last thing written**, so a one-item invoice does not end in half a page of
+  white.
+
+Bugs fixed on the way:
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 1 | The navy rule above **Total** was drawn through the "Delivery" row. | The rule goes in the gap above the total, and the gap is part of the row. |
+| 2 | The crest and the motto ran into the header rule, and the gold hairline crossed the shield. | Header geometry rebuilt: crest above the rule, text inside it. |
+| 3 | "WHAT HAS HAPPENED" was printed with its rows hidden under the note panel. | The timeline is drawn first and the note panel is placed from where it stopped; the timestamps stop short of the QR column. |
+| 4 | The status chip floated under the payment block, unattached. | It sits on the "PAYMENT" label's baseline, at the right of that column. |
+| 5 | Thumbnails touched the row rule. | Row height raised, the rule moved down. |
+| 6 | The document called itself a **TAX INVOICE**. | It is an invoice. The school is not VAT-registered and a parent is not claiming input tax. |
+
+## Tilted white squares
+
+`lib/tickets/detect.ts` no longer looks for axis-aligned runs. It thresholds the
+design at a working resolution, flood-fills the white regions, takes the convex
+hull of each candidate's outline, and computes its minimum-area rectangle with
+rotating calipers — keeping the largest region that is square (sides within 15%)
+and filled by its own pixels (which is what separates a square from a circle, a
+letter or a border). The angle comes out of that rectangle.
+
+`composeTicket` then rotates the QR by the same angle about the square's centre —
+rendered at 3× and resampled down so the module edges stay crisp — and composites
+it with a **transparent** background, so only the rotated white square of the code
+is painted and the artwork between its corners is untouched.
+
+The angle is stored per design (`ticket_templates.qr_angle`, a Supabase migration
+of its own), so a ticket sold this morning is re-rendered with the right rotation
+tonight.
+
+`qa/ticket-tilt.mjs` proves it end to end: an 8° design through the admin form →
+a booked ticket → the QR decoded with jsQR, its top edge measured at 7.9°, its
+centre within 0.5 px of the square's, and **zero** black pixels outside the tilted
+square.
+
+## Re-run
+
+```bash
+QA_MODULES=/tmp/qaenv/node_modules QA_LIBS=/tmp/al/lib QA_STUB_IMAGES=1 \
+  BASE=http://127.0.0.1:3000 node qa/ticket-tilt.mjs     # 8/8
+```
+
+Green on the production build: `ticket-tilt` 8/8, `square-rule` 13/13,
+`ticket-codes` 16/16, `per-ticket` 19/19, `seat-cap` 9/9, `booking-delete` 11/11,
+`email-log` 13/13.

@@ -38,6 +38,8 @@ export type TicketTemplate = {
   qrX: number;
   qrY: number;
   qrSize: number;
+  /** Degrees the white square is tilted; the QR is turned to match. */
+  qrAngle: number;
   isActive: boolean;
   createdAt: string;
 };
@@ -53,6 +55,7 @@ type Row = {
   qr_x: number;
   qr_y: number;
   qr_size: number;
+  qr_angle: number;
   is_active: boolean;
   created_at: string;
 };
@@ -68,11 +71,12 @@ const toTemplate = (r: Row): TicketTemplate => ({
   qrX: Number(r.qr_x),
   qrY: Number(r.qr_y),
   qrSize: Number(r.qr_size),
+  qrAngle: Number(r.qr_angle ?? 0),
   isActive: r.is_active,
   createdAt: r.created_at,
 });
 
-const COLUMNS = `id, slug, event, name, file, width, height, qr_x, qr_y, qr_size, is_active, created_at`;
+const COLUMNS = `id, slug, event, name, file, width, height, qr_x, qr_y, qr_size, qr_angle, is_active, created_at`;
 
 /** Every template, newest first — for the admin list. */
 export async function listTemplates(): Promise<TicketTemplate[]> {
@@ -191,8 +195,8 @@ export async function uploadTemplate({
   try {
     const rows = await query<Row>(
       `insert into ticket_templates
-         (id, slug, event, name, file, width, height, qr_x, qr_y, qr_size)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         (id, slug, event, name, file, width, height, qr_x, qr_y, qr_size, qr_angle)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        returning ${COLUMNS}`,
       [
         id,
@@ -202,9 +206,13 @@ export async function uploadTemplate({
         `/${relative}`,
         meta.width,
         meta.height,
-        square.x,
-        square.y,
-        square.size,
+        // Whole pixels: the columns are integers, and a tilted square's bounding
+        // box lands on fractions. The angle keeps its decimals — that is the
+        // measurement that matters.
+        Math.round(square.x),
+        Math.round(square.y),
+        Math.round(square.size),
+        Number(square.angle ?? 0),
       ]
     );
     return { ok: true, template: toTemplate(rows[0]) };

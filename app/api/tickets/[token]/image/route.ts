@@ -86,6 +86,7 @@ export async function GET(
     x: template.qrX,
     y: template.qrY,
     size: template.qrSize,
+    angle: template.qrAngle,
     confidence: 1,
   };
 
