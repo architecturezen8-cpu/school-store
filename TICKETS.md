@@ -361,7 +361,7 @@ The table is `email_log`; rows are written from `sendTicketEmail` through
 
 | Path | What it does |
 | --- | --- |
-| `lib/tickets/detect.ts` | Finds the white square; composes the design + QR. |
+| `lib/tickets/detect.ts` | Finds the white square at any angle (regions → hull → minimum-area rectangle); rotates the QR to match and composes the design. |
 | `lib/tickets/sign.ts` | Signs and checks the token; builds the QR URL. |
 | `lib/tickets/templates.ts` | Upload, list, activate and delete designs. |
 | `lib/tickets/email.ts` | The message HTML and the Resend/SMTP send. |
