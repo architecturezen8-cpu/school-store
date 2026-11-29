@@ -8,6 +8,7 @@ import { listAllEvents } from "../events";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { getSettings, absoluteLogoUrl } from "../settings";
+import { getOrderSettings } from "../order-settings";
 import { getTemplateForEvent } from "./templates";
 import { composeTicket, detectWhiteSquare } from "./detect";
 import { fallbackTicketSvg } from "./fallback";
@@ -727,8 +728,23 @@ export async function sendTicketEmail(
   // had closed that tab — and the admin's Resend sent tickets only. It is the
   // same PDF the button produces, drawn from the same rows, so the two can never
   // say different amounts.
+  const [site, shop] = await Promise.all([
+    getSettings().catch(() => ({ logo: "" })),
+    getOrderSettings().catch(() => null),
+  ]);
   const receipt = await buildTicketReceipt(tickets, {
-    logoFile: (await getSettings().catch(() => ({ logo: "" }))).logo || undefined,
+    // The upload first, then the shipped crest: a logo whose file has gone
+    // missing must not leave the attachment with a typed stand-in.
+    logoFile: site.logo ? [site.logo, "/brand/crest.png"] : "/brand/crest.png",
+    contact: shop
+      ? {
+          phone: shop.contactPhone,
+          email: shop.contactEmail,
+          site: shop.contactSite,
+          facebook: shop.contactFacebook,
+          instagram: shop.contactInstagram,
+        }
+      : undefined,
   }).catch(() => null);
 
   const attachments = [
