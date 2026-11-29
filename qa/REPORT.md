@@ -150,6 +150,12 @@ The angle is stored per design (`ticket_templates.qr_angle`, a Supabase migratio
 of its own), so a ticket sold this morning is re-rendered with the right rotation
 tonight.
 
+Designs uploaded before this existed have no angle recorded, so the admin's
+design list grows a **Re-measure** button: it re-reads the file already on disk,
+measures the square again and updates the row — no hunting for the original
+artwork and uploading it a second time. (`remeasureTemplate` in
+`lib/tickets/templates.ts`.)
+
 `qa/ticket-tilt.mjs` proves it end to end: an 8° design through the admin form →
 a booked ticket → the QR decoded with jsQR, its top edge measured at 7.9°, its
 centre within 0.5 px of the square's, and **zero** black pixels outside the tilted
