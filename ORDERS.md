@@ -126,7 +126,7 @@ The invoice is drawn with `pdf-lib`, not screenshotted, to one letterhead layout
 - **the money** — items and delivery under the last row, right-aligned, a rule, `Total`, then `AMOUNT DUE` (or `PAID IN FULL`, or `Nothing due` when cancelled) in the status's colour, with the paid date underneath;
 - **the small print** — `TERMS & CONDITIONS` and `PAYMENT INFO` on the left: the exchange policy, and then the bank account rows, or the cash note, or that it is paid;
 - **the signature line** — where a hand would sign, the **QR** back to the live order, captioned `SCAN TO TRACK`;
-- **the band** — navy across the full width at the very foot, gold hairline along its top, a rounded ribbon rising out of it reading `COMPUTER GENERATED INVOICE — NO SIGNATURE REQUIRED`, and inside it the shop's phone, email, website and pages in white, with the page number at the right.
+- **the band** — navy across the full width at the very foot, gold hairline along its top, the words **Automated receipt.** set in black on the paper just above it, and inside the band the shop's phone, email, website and pages in white, with the page number at the right.
 
 Nothing is printed below that band: the page number, the reference and the ribbon all live inside it, so nothing can fall into a printer's dead margin. The palette is the site's own — navy `#0a1224`, gold `#ffd444`, white — and it appears exactly three times (corner, bar, band). One typeface throughout, Helvetica regular/bold/oblique: no display face, no script.
 

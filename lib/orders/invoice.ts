@@ -35,13 +35,10 @@ const PAGE_W = 595.28;
 const PAGE_H = 841.89;
 const M = 44;
 
-/** The footer band, and the rounded tab that rises out of it. */
+/** The footer band across the foot of every page. */
 const BAND_H = 64;
-const TAB_W = 318;
-const TAB_H = 24;
-const TAB_LIFT = 15;
 /** Nothing is drawn under this line — the band owns the bottom of the paper. */
-const FLOOR = BAND_H + TAB_LIFT + 8;
+const FLOOR = BAND_H + 18;
 
 const NAVY = rgb(0.039, 0.071, 0.141); // #0a1224
 const INK = rgb(0.09, 0.11, 0.16);
@@ -367,30 +364,21 @@ function footer(
   page.drawRectangle({ x: 0, y: 0, width: PAGE_W, height: BAND_H, color: NAVY });
   page.drawRectangle({ x: 0, y: BAND_H - 1.6, width: PAGE_W, height: 1.6, color: GOLD });
 
-  // The tab: a rounded gold edge with the navy fill, lifted out of the band.
-  const tabX = (PAGE_W - TAB_W) / 2;
-  const tabY = BAND_H - 1;
-  roundRect(
-    page,
-    { x: tabX - 1, y: tabY, w: TAB_W + 2, h: TAB_H + TAB_LIFT + 1, r: 13 },
-    { color: GOLD }
-  );
-  roundRect(
-    page,
-    { x: tabX, y: tabY, w: TAB_W, h: TAB_H + TAB_LIFT - 1, r: 12 },
-    { color: NAVY }
-  );
-  const note = "COMPUTER GENERATED INVOICE — NO SIGNATURE REQUIRED";
-  tracked(
-    page,
-    bold,
-    note,
-    PAGE_W / 2 - trackedWidth(bold, note, 6.4, 1.1) / 2,
-    BAND_H + 5.5,
-    GOLD,
-    6.4,
-    1.1
-  );
+  /**
+   * One line of black type just above the band, and nothing else.
+   *
+   * It used to be a ribbon rising out of the band; the school asked for the
+   * plain sentence instead. It sits on the paper, not in the band, because the
+   * band is a solid block and black type would disappear into it.
+   */
+  const note = "Automated receipt.";
+  page.drawText(note, {
+    x: PAGE_W / 2 - regular.widthOfTextAtSize(note, 7.6) / 2,
+    y: BAND_H + 8,
+    size: 7.6,
+    font: regular,
+    color: INK,
+  });
 
   // The contact line: one row, centred, gold dots between the facts.
   const items = [contact.phone, contact.email, contact.site, contact.facebook, contact.instagram]
