@@ -118,9 +118,21 @@ The confirmation is **a designed message, not a bill**. It follows the ticket ma
 - **Every other status** — the same design, one line of news, no attachment (a shipping notice with a bill in it is noise).
 - **Cancelled** — with the reason, if the office typed one.
 
-The invoice is drawn with `pdf-lib`, not screenshotted: one typeface (Helvetica) in one family of sizes, a crest and a single navy rule, billed-to and deliver-to blocks, a quiet outline chip for the status, one row per item with a **thumbnail of the photograph**, totals right-aligned under the amounts they add up, the amount due in the status's own colour, the bank details or the cash note, a QR back to the live order, the `order_events` timeline, a closing panel that says what the document is good for, and a footer with the page number. Long orders flow onto a second page with a one-line continued header and the rows kept whole.
+The invoice is drawn with `pdf-lib`, not screenshotted, to one letterhead layout:
 
-It is deliberately **not** the ticket receipt with more on it. The receipt is one page and one table; this has to answer a bursar's questions — which navy shirt, in which size, paid or not, and what the courier was paid — without looking like a form. That is why the photographs are there (a thumbnail settles "the navy one" faster than a product name does), why the delivery fee is a line of its own rather than folded into the total, and why the type is sans-serif throughout: it prints cleanly on the office laser and it reads as a document, not a poster.
+- **the corner** — `INVOICE` set large in navy at the top left, a short gold rule under it, and a navy block at the top right, rounded where it meets the paper, carrying the crest in a white disc, `THE THOMIAN STORE`, the college and the motto;
+- **who and what** — `INVOICE TO` with the buyer's name, email, phone and address on the left; invoice number, date, payment method and status on the right, the status in its own colour;
+- **the table** — a navy bar with rounded ends over `QTY · ITEM DESCRIPTION · UNIT PRICE · TOTAL` in white, one airy row per item with a hairline between rows, the variant under the name;
+- **the money** — items and delivery under the last row, right-aligned, a rule, `Total`, then `AMOUNT DUE` (or `PAID IN FULL`, or `Nothing due` when cancelled) in the status's colour, with the paid date underneath;
+- **the small print** — `TERMS & CONDITIONS` and `PAYMENT INFO` on the left: the exchange policy, and then the bank account rows, or the cash note, or that it is paid;
+- **the signature line** — where a hand would sign, the **QR** back to the live order, captioned `SCAN TO TRACK`;
+- **the band** — navy across the full width at the very foot, gold hairline along its top, a rounded ribbon rising out of it reading `COMPUTER GENERATED INVOICE — NO SIGNATURE REQUIRED`, and inside it the shop's phone, email, website and pages in white, with the page number at the right.
+
+Nothing is printed below that band: the page number, the reference and the ribbon all live inside it, so nothing can fall into a printer's dead margin. The palette is the site's own — navy `#0a1224`, gold `#ffd444`, white — and it appears exactly three times (corner, bar, band). One typeface throughout, Helvetica regular/bold/oblique: no display face, no script.
+
+Long orders flow onto a second page that repeats the navy strip with `INVOICE <reference> · continued` and the table bar, and the last row is never left alone at the foot with the money overleaf. The phone, email, website, Facebook and Instagram lines are **settings** (`/admin/settings → Shop & payments`), not constants: an empty box simply leaves that item out of the band.
+
+It is deliberately **not** the ticket receipt with more on it. The receipt is one page and one table; this has to answer a bursar's questions — which navy shirt, in which size, paid or not, and what the courier was paid — while looking like stationery. The photographs that used to sit in the item rows were dropped in this layout: the reference design is a text table, and a thumbnail on every row made the money harder to scan down.
 
 Product photographs and the crest travel **inside** the mail (`cid:` parts, normalised through sharp: crest → transparent PNG, items → 240 px JPEG). Nothing is fetched from the network during a send; a mail client that blocks remote images still shows the whole thing.
 

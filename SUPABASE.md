@@ -231,6 +231,7 @@ You can confirm the other direction from the terminal: after placing an order,
 | Seed data | applied — 5 categories, 17 products, 4 reviews, 5 events, 12 tiers |
 | Orders / bookings | empty and ready; references start at `STC-01042` |
 | Ticket designs | `ticket_templates.qr_angle` — the degrees a design's white square is tilted (migration `tilted_ticket_square_angle`) |
+| Invoice band | `site_settings.contact_phone / contact_email / contact_site / contact_facebook / contact_instagram` — the line printed in the invoice's footer band (migration `invoice_band_contact_details`) |
 | Customer accounts | applied — `customers` (11 columns), `customer_favourites`, `customer_id` on `orders` and `bookings`, and their indexes (migration `customer_accounts_and_favourites`) |
 | Row Level Security | on, **no policies** — the table owner (`postgres`) bypasses it, and only the server connects with that credential. Keep it this way: the tables are never exposed through the Supabase REST API. |
 

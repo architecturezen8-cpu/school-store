@@ -110,6 +110,11 @@ export async function saveOrderSettingsAction(formData: FormData) {
     "deliveryFee",
     "freeOver",
     "holdHours",
+    "contactPhone",
+    "contactEmail",
+    "contactSite",
+    "contactFacebook",
+    "contactInstagram",
   ]) {
     form[key] = String(formData.get(key) ?? "");
   }

@@ -493,6 +493,15 @@ alter table site_settings add column if not exists free_delivery_over integer no
 -- How long an unpaid transfer keeps its stock. 0 = never expire.
 alter table site_settings add column if not exists hold_hours integer not null default 48;
 
+-- What the invoice footer band prints: the shop's phone, email, website and the
+-- college's social pages. Empty means "leave it out of the band" rather than
+-- printing a blank space.
+alter table site_settings add column if not exists contact_phone text not null default '';
+alter table site_settings add column if not exists contact_email text not null default '';
+alter table site_settings add column if not exists contact_site text not null default '';
+alter table site_settings add column if not exists contact_facebook text not null default '';
+alter table site_settings add column if not exists contact_instagram text not null default '';
+
 drop trigger if exists site_settings_touch_updated_at on site_settings;
 create trigger site_settings_touch_updated_at
   before update on site_settings

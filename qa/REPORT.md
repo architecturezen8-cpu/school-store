@@ -161,13 +161,43 @@ a booked ticket → the QR decoded with jsQR, its top edge measured at 7.9°, it
 centre within 0.5 px of the square's, and **zero** black pixels outside the tilted
 square.
 
+## The invoice's letterhead
+
+Round 29 redrew the bill to the layout the school picked out: `INVOICE` large at
+the top left, a navy block at the top right holding the crest and the shop's name,
+the buyer on the left and the invoice number, date, payment and status on the
+right, a navy bar over the item table, totals under the last row, terms and
+payment on the left, the **QR where the signature would be**, and a navy footer
+band carrying the phone, email, website and Facebook page.
+
+The band is the reason this needed a test. A bill is printed, so anything drawn
+under the band — a page number, a reference line, a tagline — ends up in the
+photocopier's dead margin. `qa/invoice-design.mjs` buys a real order, downloads
+the PDF, rasterises page one and checks the paper itself: the navy corner, the
+gold rule under the title, the table bar found by scanning rather than assumed (its
+height moves with the address), the QR decoded back to *this* order, the band
+reaching both bottom corners with nothing under it, the ribbon rising out of it,
+and the contact line printed in white inside it. 18/18.
+
+Three things the first drafts got wrong and a screenshot caught:
+
+1. the row hairlines were drawn *below* each row, which put a rule through the
+   top of the next row's figures — they are now drawn above the row they open,
+   nine points clear of the text;
+2. the crest is navy line art on transparent, so it vanished on a navy block
+   until it was given a white disc to sit in;
+3. the ribbon's gold edge and the band's gold hairline crossed each other; the
+   hairline is now drawn first and the ribbon over it.
+
 ## Re-run
 
 ```bash
 QA_MODULES=/tmp/qaenv/node_modules QA_LIBS=/tmp/al/lib QA_STUB_IMAGES=1 \
   BASE=http://127.0.0.1:3000 node qa/ticket-tilt.mjs     # 8/8
+QA_MODULES=/tmp/qaenv/node_modules QA_LIBS=/tmp/al/lib \
+  BASE=http://127.0.0.1:3000 node qa/invoice-design.mjs  # 18/18
 ```
 
 Green on the production build: `ticket-tilt` 8/8, `square-rule` 13/13,
 `ticket-codes` 16/16, `per-ticket` 19/19, `seat-cap` 9/9, `booking-delete` 11/11,
-`email-log` 13/13.
+`email-log` 13/13, `orders` 33/33, `admin-palette` 27/27, `invoice-design` 18/18.
