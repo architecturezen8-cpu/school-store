@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { checkPassword, endSession, isAdmin, startSession } from "@/lib/admin/auth";
 import {
   deleteTemplate,
+  remeasureTemplate,
   setTemplateActive,
   uploadTemplate,
 } from "@/lib/tickets/templates";
@@ -124,6 +125,28 @@ export async function toggleTemplateAction(formData: FormData) {
   const active = String(formData.get("active") ?? "") === "true";
   if (id) await setTemplateActive(id, active);
   revalidatePath("/admin/templates");
+}
+
+/**
+ * Re-measures a design that was uploaded before tilted squares were understood.
+ * Without it the office has to find the original artwork and upload it again,
+ * which is exactly the errand a button should save them.
+ */
+export async function remeasureTemplateAction(formData: FormData) {
+  await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  if (!id) redirect("/admin/templates");
+
+  const result = await remeasureTemplate(id);
+  revalidatePath("/admin/templates");
+  if (!result.ok) {
+    redirect(`/admin/templates?error=${encodeURIComponent(result.error)}`);
+  }
+  redirect(
+    `/admin/templates?ok=${encodeURIComponent(
+      `Square re-measured — ${result.size}px at ${result.angle}°`
+    )}`
+  );
 }
 
 export async function deleteTemplateAction(formData: FormData) {

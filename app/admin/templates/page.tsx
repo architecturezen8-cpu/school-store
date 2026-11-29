@@ -9,7 +9,12 @@ import { getEvents } from "@/lib/store";
 import { safeDecode } from "@/lib/safe-decode";
 import ParamToast from "@/components/admin/ParamToast";
 import SubmitButton from "@/components/SubmitButton";
-import { uploadTemplateAction, toggleTemplateAction, deleteTemplateAction } from "../actions";
+import {
+  uploadTemplateAction,
+  toggleTemplateAction,
+  remeasureTemplateAction,
+  deleteTemplateAction,
+} from "../actions";
 import {
   Empty,
   Field,
@@ -170,7 +175,7 @@ export default async function TemplatesPage({
                     {t.event ?? "all events"} · {t.width}×{t.height} · QR {t.qrSize}px
                     {Math.round(t.qrAngle ?? 0) !== 0 ? ` · ${Math.round(t.qrAngle)}°` : ""}
                   </p>
-                  <div className="mt-3 flex items-center gap-2">
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
                     <form action={toggleTemplateAction}>
                       <input type="hidden" name="id" value={t.id} />
                       <input type="hidden" name="active" value={String(!t.isActive)} />
@@ -179,6 +184,18 @@ export default async function TemplatesPage({
                         className={`${buttonClass("secondary")} !px-3 !py-1.5 !text-xs`}
                       >
                         {t.isActive ? "Turn off" : "Turn on"}
+                      </SubmitButton>
+                    </form>
+                    {/* Designs uploaded before tilted squares were measured carry
+                        no angle; this re-reads the file already on disk instead of
+                        asking the office to find it and upload it again. */}
+                    <form action={remeasureTemplateAction}>
+                      <input type="hidden" name="id" value={t.id} />
+                      <SubmitButton
+                        pending="Measuring…"
+                        className={`${buttonClass("secondary")} !px-3 !py-1.5 !text-xs`}
+                      >
+                        Re-measure
                       </SubmitButton>
                     </form>
                     <form action={deleteTemplateAction}>

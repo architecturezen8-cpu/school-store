@@ -1,4 +1,4 @@
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
@@ -224,6 +224,48 @@ export async function uploadTemplate({
     }
     return { ok: false, error: `Could not save the template: ${message}` };
   }
+}
+
+/**
+ * Measures an already-uploaded design again.
+ *
+ * Designs from before the code understood tilted squares have `qr_angle = 0` in
+ * the row even when their square is slanted, so their tickets get an upright
+ * code with white wedges at two corners. Re-uploading works, but the office may
+ * not still have the file — and the file is already on this disk. So the square
+ * is measured again here and the row updated in place.
+ */
+export async function remeasureTemplate(
+  id: string
+): Promise<{ ok: true; angle: number; size: number } | { ok: false; error: string }> {
+  const rows = await query<{ file: string }>(
+    "select file from ticket_templates where id = $1",
+    [id]
+  );
+  const file = rows[0]?.file;
+  if (!file) return { ok: false, error: "That design is no longer on file." };
+
+  const absolute = path.join(process.cwd(), "public", file.replace(/^\//, ""));
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(absolute);
+  } catch {
+    return { ok: false, error: "The design file is missing — upload it again." };
+  }
+
+  const square = await detectWhiteSquare(bytes).catch(() => null);
+  if (!square) {
+    return { ok: false, error: "No white square found in that design — upload it again with one." };
+  }
+
+  await query(
+    `update ticket_templates
+        set qr_x = $2, qr_y = $3, qr_size = $4, qr_angle = $5, updated_at = now()
+      where id = $1`,
+    [id, Math.round(square.x), Math.round(square.y), Math.round(square.size), Number(square.angle ?? 0)]
+  );
+
+  return { ok: true, angle: Number(square.angle ?? 0), size: Math.round(square.size) };
 }
 
 /** Turns a template off without deleting it, so old emails keep working. */
