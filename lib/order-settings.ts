@@ -50,9 +50,15 @@ export async function getOrderSettings(): Promise<OrderSettings> {
       delivery_fee: number | null;
       free_delivery_over: number | null;
       hold_hours: number | null;
+      contact_phone: string | null;
+      contact_email: string | null;
+      contact_site: string | null;
+      contact_facebook: string | null;
+      contact_instagram: string | null;
     }>(
       `select bank_name, bank_branch, bank_account_name, bank_account_number,
-              whatsapp, pickup_note, delivery_fee, free_delivery_over, hold_hours
+              whatsapp, pickup_note, delivery_fee, free_delivery_over, hold_hours,
+              contact_phone, contact_email, contact_site, contact_facebook, contact_instagram
          from site_settings where id = 1`
     );
     const r = rows[0];
@@ -83,6 +89,14 @@ export async function getOrderSettings(): Promise<OrderSettings> {
         r.hold_hours === null
           ? DEFAULT_ORDER_SETTINGS.holdHours
           : clampInt(r.hold_hours, DEFAULT_ORDER_SETTINGS.holdHours, 0, 24 * 30),
+      // The invoice band's contact line. Blank means "leave it out" — an empty
+      // Instagram is a school with no verified page, and the defaults above only
+      // fill in when there is no settings row at all.
+      contactPhone: (r.contact_phone ?? "").trim().slice(0, 40),
+      contactEmail: (r.contact_email ?? "").trim().slice(0, 80),
+      contactSite: (r.contact_site ?? "").trim().slice(0, 80),
+      contactFacebook: (r.contact_facebook ?? "").trim().slice(0, 80),
+      contactInstagram: (r.contact_instagram ?? "").trim().slice(0, 80),
     };
   } catch {
     return DEFAULT_ORDER_SETTINGS;
@@ -107,8 +121,10 @@ export async function saveOrderSettings(form: Record<string, string>): Promise<S
     await query(
       `insert into site_settings (id, bank_name, bank_branch, bank_account_name,
                                   bank_account_number, whatsapp, pickup_note,
-                                  delivery_fee, free_delivery_over, hold_hours)
-       values (1, $1, $2, $3, $4, $5, $6, $7, $8, $9)
+                                  delivery_fee, free_delivery_over, hold_hours,
+                                  contact_phone, contact_email, contact_site,
+                                  contact_facebook, contact_instagram)
+       values (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        on conflict (id) do update set
          bank_name = excluded.bank_name,
          bank_branch = excluded.bank_branch,
@@ -118,7 +134,12 @@ export async function saveOrderSettings(form: Record<string, string>): Promise<S
          pickup_note = excluded.pickup_note,
          delivery_fee = excluded.delivery_fee,
          free_delivery_over = excluded.free_delivery_over,
-         hold_hours = excluded.hold_hours`,
+         hold_hours = excluded.hold_hours,
+         contact_phone = excluded.contact_phone,
+         contact_email = excluded.contact_email,
+         contact_site = excluded.contact_site,
+         contact_facebook = excluded.contact_facebook,
+         contact_instagram = excluded.contact_instagram`,
       [
         text("bankName", DEFAULT_ORDER_SETTINGS.bankName),
         text("bankBranch", DEFAULT_ORDER_SETTINGS.bankBranch),
@@ -129,6 +150,14 @@ export async function saveOrderSettings(form: Record<string, string>): Promise<S
         clampInt(form.deliveryFee, DEFAULT_ORDER_SETTINGS.deliveryFee, 0, 100_000),
         clampInt(form.freeOver, DEFAULT_ORDER_SETTINGS.freeOver, 0, 1_000_000),
         clampInt(form.holdHours, DEFAULT_ORDER_SETTINGS.holdHours, 0, 24 * 30),
+        // Contacts keep whatever was typed, blanks included: the way to take a
+        // line out of the band is to empty it, and the reader restores the
+        // shipped default only for a row that has never been written.
+        text("contactPhone", "", 40),
+        text("contactEmail", "", 80),
+        text("contactSite", "", 80),
+        text("contactFacebook", "", 80),
+        text("contactInstagram", "", 80),
       ]
     );
     return { ok: true };

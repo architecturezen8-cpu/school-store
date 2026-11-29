@@ -24,6 +24,16 @@ export type OrderSettings = {
   freeOver: number;
   /** Hours an unpaid transfer keeps its stock. 0 = never expires. */
   holdHours: number;
+  /**
+   * The facts printed in the invoice's footer band: how to reach the shop and
+   * where to find it online. Separated from the bank account because a school
+   * changes its Facebook page in a term and its bank account in a decade.
+   */
+  contactPhone: string;
+  contactEmail: string;
+  contactSite: string;
+  contactFacebook: string;
+  contactInstagram: string;
 };
 
 /**
@@ -48,6 +58,14 @@ export const DEFAULT_ORDER_SETTINGS: OrderSettings = {
   deliveryFee: 400,
   freeOver: 5000,
   holdHours: 48,
+  // The college's own switchboard and page — public facts, not shop data. The
+  // Instagram line is blank because there is no verified account to print; an
+  // invented handle on a school's invoice is worse than one line fewer.
+  contactPhone: "+94 66 222 2523",
+  contactEmail: "stcmatale1873@gmail.com",
+  contactSite: "stcmatale.lk",
+  contactFacebook: "facebook.com/St.ThomasMatale",
+  contactInstagram: "",
 };
 
 /** Digits only, so a number typed with spaces or a plus still makes a wa.me link. */

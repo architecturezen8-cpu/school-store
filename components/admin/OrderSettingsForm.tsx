@@ -139,6 +139,61 @@ export default function OrderSettingsForm({ settings }: { settings: OrderSetting
           what a `wa.me` link needs. Anything else is stripped before the link is made.
         </p>
 
+        {/* The band across the foot of every invoice. Real facts, not filler:
+            a bill that leaves the school is the one page that reaches people who
+            never opened the site. */}
+        <div className="mt-6 grid gap-3 border-t border-line/60 pt-5 sm:grid-cols-2">
+          <Field label="Invoice phone" hint="foot of the PDF">
+            <input
+              name="contactPhone"
+              defaultValue={settings.contactPhone}
+              placeholder="+94 66 222 2523"
+              aria-label="Invoice phone"
+              className={`${inputClass} mt-2`}
+            />
+          </Field>
+          <Field label="Invoice email" hint="foot of the PDF">
+            <input
+              name="contactEmail"
+              defaultValue={settings.contactEmail}
+              placeholder="stcmatale1873@gmail.com"
+              aria-label="Invoice email"
+              className={`${inputClass} mt-2`}
+            />
+          </Field>
+          <Field label="Website" hint="no https:// needed">
+            <input
+              name="contactSite"
+              defaultValue={settings.contactSite}
+              placeholder="stcmatale.lk"
+              aria-label="Website"
+              className={`${inputClass} mt-2`}
+            />
+          </Field>
+          <Field label="Facebook" hint="page, not profile">
+            <input
+              name="contactFacebook"
+              defaultValue={settings.contactFacebook}
+              placeholder="facebook.com/St.ThomasMatale"
+              aria-label="Facebook"
+              className={`${inputClass} mt-2`}
+            />
+          </Field>
+          <Field label="Instagram" hint="leave empty if none">
+            <input
+              name="contactInstagram"
+              defaultValue={settings.contactInstagram}
+              placeholder="instagram.com/…"
+              aria-label="Instagram"
+              className={`${inputClass} mt-2`}
+            />
+          </Field>
+          <p className="self-end pb-1 text-[11.5px] leading-relaxed text-faint">
+            Printed in the invoice's footer band, in this order. An empty box simply leaves that
+            item out of the band.
+          </p>
+        </div>
+
         <div className="mt-6 flex justify-end border-t border-line/60 pt-5">
           <SubmitButton pending="Saving…">Save shop settings</SubmitButton>
         </div>
