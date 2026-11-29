@@ -193,6 +193,30 @@ Three things the first drafts got wrong and a screenshot caught:
    black above it, and the band itself holds only the contact row and the page
    number.
 
+## The same paper for the ticket bill
+
+The receipt a booking produces is now printed on the same letterhead as the shop
+invoice: the pieces that make it a *school document* — corner block, gold rule,
+navy table bar, the QR where the signature goes, the footer band with the contact
+line and `Automated receipt.` — were pulled out of `lib/orders/invoice.ts` into
+`lib/pdf/sheet.ts`. What each document keeps is only what is true of it: the
+invoice has items and an amount due, the receipt has an event, tiers and one line
+per code.
+
+`qa/letterhead-check.mjs` holds the pixel assertions; `qa/invoice-design.mjs` and
+`qa/receipt-design.mjs` run it against a real PDF each. The receipt script also
+reads the text layer (in a child process — `pdf-to-img` and `pdfjs-dist` are
+different builds of pdf.js and cannot share one) and checks that every ticket's
+code appears exactly once, under the tiers and above the money.
+
+Two bugs the screenshots caught on the way:
+
+1. at eight codes the list reached the foot and the totals were drawn *over* the
+   QR; the list now breaks to a continuation page instead — a code is never
+   dropped to make the total fit;
+2. the continuation page's rules were drawn on page one, because the code held a
+   `page` variable from before the break. Every draw now goes through `pen.page`.
+
 ## Re-run
 
 ```bash
@@ -200,8 +224,11 @@ QA_MODULES=/tmp/qaenv/node_modules QA_LIBS=/tmp/al/lib QA_STUB_IMAGES=1 \
   BASE=http://127.0.0.1:3000 node qa/ticket-tilt.mjs     # 8/8
 QA_MODULES=/tmp/qaenv/node_modules QA_LIBS=/tmp/al/lib \
   BASE=http://127.0.0.1:3000 node qa/invoice-design.mjs  # 18/18
+QA_MODULES=/tmp/qaenv/node_modules QA_LIBS=/tmp/al/lib \
+  BASE=http://localhost:3000 node qa/receipt-design.mjs  # 25/25
 ```
 
 Green on the production build: `ticket-tilt` 8/8, `square-rule` 13/13,
 `ticket-codes` 16/16, `per-ticket` 19/19, `seat-cap` 9/9, `booking-delete` 11/11,
-`email-log` 13/13, `orders` 33/33, `admin-palette` 27/27, `invoice-design` 18/18.
+`email-log` 13/13, `orders` 33/33, `admin-palette` 27/27, `invoice-design` 18/18,
+`receipt-design` 25/25.

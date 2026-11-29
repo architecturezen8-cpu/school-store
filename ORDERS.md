@@ -118,7 +118,9 @@ The confirmation is **a designed message, not a bill**. It follows the ticket ma
 - **Every other status** — the same design, one line of news, no attachment (a shipping notice with a bill in it is noise).
 - **Cancelled** — with the reason, if the office typed one.
 
-The invoice is drawn with `pdf-lib`, not screenshotted, to one letterhead layout:
+The invoice is drawn with `pdf-lib`, not screenshotted, to one letterhead layout
+— the corner block, gold rule, table bar, QR placement and footer band live in
+`lib/pdf/sheet.ts`, shared with the ticket receipt so both documents match:
 
 - **the corner** — `INVOICE` set large in navy at the top left, a short gold rule under it, and a navy block at the top right, rounded where it meets the paper, carrying the crest in a white disc, `THE THOMIAN STORE`, the college and the motto;
 - **who and what** — `INVOICE TO` with the buyer's name, email, phone and address on the left; invoice number, date, payment method and status on the right, the status in its own colour;

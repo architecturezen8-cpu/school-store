@@ -5,7 +5,7 @@
  *   · the gate admits a typed code (any case, with or without dashes)
  *   · a block stops one ticket; a pause stops it until its time runs out
  *   · the bookings list itself can stop, pause and delete a single ticket
- *   · the bill prints one code per line, above the items, and travels with the mail
+ *   · the bill prints one code per line under the items, and travels with the mail
  *
  * Temporary QA script, not part of the app.
  *   QA_MODULES=/tmp/qaenv/node_modules QA_LIBS=/tmp/al/lib node qa/ticket-codes.mjs
@@ -213,27 +213,33 @@ await step("a pause that has run out stops being a block", async () => {
 });
 
 /* ---------- the bill ---------- */
-await step("bill: one code per line, above the items, total at the bottom", async () => {
+await step("bill: one code per line under the items, total at the bottom", async () => {
   const res = await page.request.get(
     `${BASE}/api/tickets/${sale.tickets[0].token}/receipt?s=${encodeURIComponent(sale.tickets[0].signature)}`
   );
   if (!res.ok()) throw new Error(String(res.status()));
   const rows = await pdfRows(Buffer.from(await res.body()));
 
-  const lineOf = (needle) => rows.find((r) => r.text.includes(needle));
-  const codesRow = ["01", "02", "03"].map((n) =>
-    rows.find((r) => r.text.trim().startsWith(n) || r.text.includes(` ${n} |`))
-  );
-  const header = lineOf("TICKETS ON THIS BILL");
-  const items = lineOf("ITEMS");
+  // The bill is the same letterhead as the shop's invoice: tiers under a navy
+  // bar, then one line per code, then the money. The anchors are drawn as whole
+  // strings — a tracked label comes back from the text layer as "T I C K E T".
+  const lineOf = (needle) =>
+    rows.find((r) => r.text.toUpperCase().includes(needle.toUpperCase()));
+  const tier = lineOf("Grandstand");
+  const codesHeader = lineOf("TICKET CODES");
   const total = lineOf("TOTAL PAID");
-  if (!header || !items || !total) throw new Error("a section is missing");
+  if (!tier || !codesHeader || !total) {
+    throw new Error(
+      `a section is missing — tier ${tier?.y ?? "no"}, codes ${codesHeader?.y ?? "no"}, total ${total?.y ?? "no"}`
+    );
+  }
 
-  // Order: codes, then items, then total — top to bottom.
-  if (!(header.y > items.y && items.y > total.y))
-    throw new Error(`wrong order: codes ${header.y}, items ${items.y}, total ${total.y}`);
+  // Order: the tiers, then the codes, then the money.
+  if (!(tier.y > codesHeader.y && codesHeader.y > total.y)) {
+    throw new Error(`wrong order: tier ${tier.y}, codes ${codesHeader.y}, total ${total.y}`);
+  }
 
-  // Every code on its own line, and each of the three present.
+  // Every code on its own line, and each of the three present exactly once.
   for (const code of codes) {
     const hit = rows.filter((r) => r.text.includes(code));
     if (hit.length !== 1) throw new Error(`${code} appears ${hit.length}×`);
@@ -241,7 +247,7 @@ await step("bill: one code per line, above the items, total at the bottom", asyn
   // No line carries two codes (the two-column layout this replaced).
   const doubled = rows.filter((r) => (r.text.match(/BM-/g) ?? []).length > 1);
   if (doubled.length) throw new Error("two codes on one line: " + doubled[0].text);
-  return `codes ${header.y} > items ${items.y} > total ${total.y}`;
+  return `items ${tier.y} > codes ${codesHeader.y} > total ${total.y}`;
 });
 
 await step("the bill travels with the ticket email", async () => {

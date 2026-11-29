@@ -2,6 +2,7 @@ import { ticketsForBooking } from "@/lib/bookings";
 import { verifyTicketSignature } from "@/lib/tickets/sign";
 import { buildTicketReceipt, receiptFilename } from "@/lib/tickets/receipt";
 import { getSettings } from "@/lib/settings";
+import { getOrderSettings } from "@/lib/order-settings";
 import { safeDecode } from "@/lib/safe-decode";
 import { NextResponse } from "next/server";
 
@@ -41,8 +42,24 @@ export async function GET(
     return NextResponse.json({ error: "Nothing to receipt." }, { status: 404 });
   }
 
-  const { logo } = await getSettings();
-  const pdf = await buildTicketReceipt(tickets, { logoFile: logo || undefined });
+  const [{ logo }, shop] = await Promise.all([
+    getSettings(),
+    getOrderSettings().catch(() => null),
+  ]);
+  const pdf = await buildTicketReceipt(tickets, {
+    // The upload first, then the shipped crest: a logo whose file has gone
+    // missing must not leave the receipt with a typed stand-in.
+    logoFile: logo ? [logo, "/brand/crest.png"] : "/brand/crest.png",
+    contact: shop
+      ? {
+          phone: shop.contactPhone,
+          email: shop.contactEmail,
+          site: shop.contactSite,
+          facebook: shop.contactFacebook,
+          instagram: shop.contactInstagram,
+        }
+      : undefined,
+  });
 
   return new NextResponse(new Uint8Array(pdf), {
     headers: {

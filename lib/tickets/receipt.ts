@@ -1,40 +1,56 @@
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import { PDFDocument, StandardFonts } from "pdf-lib";
+import QRCode from "qrcode";
 import type { Ticket } from "../bookings";
 import { ticketUrl, signTicket } from "./sign";
+import {
+  AMBER,
+  FLOOR,
+  GOLD,
+  GREEN,
+  HAIR,
+  INK,
+  LINE,
+  M,
+  MUTED,
+  NAVY,
+  PAGE_H,
+  PAGE_W,
+  SOFT,
+  WHITE,
+  type Contact,
+  type Pen,
+  continuationStrip,
+  footerBand,
+  hairline,
+  label,
+  letterhead,
+  loadImage,
+  qrBlock,
+  right,
+  roundRect,
+  text,
+  tracked,
+  trackedWidth,
+  wrap,
+} from "../pdf/sheet";
 
 /**
- * The receipt — a PDF the buyer can keep, print or forward to the bursar.
+ * The ticket bill — the same paper as the shop's invoice, for a booking.
  *
- * A ticket is a bearer document: it gets scanned, creased and thrown away. A
- * receipt is the proof of payment, and a school selling tickets in Sri Lanka
- * needs one that can be printed for a claim. So the ticket page and the
- * confirmation screen both offer this.
+ * A ticket is a bearer document: it gets scanned, creased and thrown away. This
+ * is the proof of payment that survives that, and the page that says *which code
+ * is whose* before the sheets are torn apart.
  *
- * Drawn rather than screenshotted, for two reasons: a PDF of a PNG of a web page
- * is a 2 MB apology, and the numbers on it have to be re-computable from the
- * booking rather than whatever the browser last rendered.
+ * The letterhead — navy corner block, gold rule, table bar, footer band, the
+ * "Automated receipt." line — lives in `lib/pdf/sheet.ts` and is shared with
+ * `lib/orders/invoice.ts`, so a parent who buys a blazer and two tickets gets two
+ * documents that look like they came from the same school.
  *
- * The layout is deliberately plain — this is a document, not a poster:
- *
- *   · the crest, then the school, then "Receipt"
- *   · the booking: reference, buyer, date, event, venue
- *   · one line per ticket type with quantity and amount
- *   · how many tickets were bought, then the total paid
- *   · a footer that says what the document is and where it came from
- *
- * The receipt deliberately has no list of codes. A code per head belongs on the
- * ticket the person carries; on the proof of payment it is sixteen lines of
- * noise that push the total onto a page of its own.
+ * What is particular to a booking and therefore lives here: the event, the tiers
+ * the seats were sold from, and one line per code. No list of *seats* — a code
+ * per head is the only name the gate accepts, and sixteen status rows would push
+ * the total onto a second page.
  */
-
-const PAGE = { width: 595, height: 842 }; // A4 at 72 dpi
-const MARGIN = 48;
-const INK = rgb(0.06, 0.09, 0.16);
-const MUTED = rgb(0.42, 0.47, 0.56);
-const LINE = rgb(0.85, 0.87, 0.9);
-const GOLD = rgb(1, 0.83, 0.27);
 
 /** "LKR 3,000" — same formatting as the site, so the two agree to the rupee. */
 function lkr(n: number): string {
@@ -42,17 +58,27 @@ function lkr(n: number): string {
 }
 
 function longDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 }
+
+function shortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+export type ReceiptOptions = {
+  /** Paths under public/, tried in order — e.g. the upload, then the crest. */
+  logoFile?: string | string[];
+  /** Phone, email, site and pages printed in the footer band. */
+  contact?: Contact;
+};
 
 export async function buildTicketReceipt(
   tickets: Ticket[],
-  options: { logoFile?: string } = {}
+  options: ReceiptOptions = {}
 ): Promise<Uint8Array> {
   if (!tickets.length) throw new Error("No tickets to receipt.");
   const first = tickets[0];
@@ -60,207 +86,118 @@ export async function buildTicketReceipt(
   const pdf = await PDFDocument.create();
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const serif = await pdf.embedFont(StandardFonts.TimesRoman);
-
-  // A receipt is one page. It used to flow because it listed every seat; with
-  // the count and the total instead, there is nothing here that can run off the
-  // paper, so the page is fixed and a stray second page cannot appear.
-  const page = pdf.addPage([PAGE.width, PAGE.height]);
+  const italic = await pdf.embedFont(StandardFonts.HelveticaOblique);
 
   pdf.setTitle(`Receipt ${first.reference} — St. Thomas' College Matale`);
   pdf.setAuthor("The Thomian Store");
   pdf.setSubject(`${first.eventTitle} — ${longDate(first.eventDate)}`);
+  pdf.setCreator("The Thomian Store");
 
-  let y = PAGE.height - MARGIN;
+  const page = pdf.addPage([PAGE_W, PAGE_H]);
+  const pen: Pen = { pdf, page, y: PAGE_H - M, regular, bold, italic };
 
-  /* ---------- header: crest, school, document name ---------- */
-  let textLeft = MARGIN;
+  const logo = options.logoFile ? await loadImage(pdf, options.logoFile, 320) : null;
+  const left = M;
+  const rightEdge = PAGE_W - M;
 
-  if (options.logoFile) {
-    try {
-      const bytes = await readFile(
-        path.join(process.cwd(), "public", options.logoFile.replace(/^\//, ""))
-      );
-      const image = await pdf.embedPng(bytes).catch(() => pdf.embedJpg(bytes));
-      const box = 46;
-      page.drawImage(image, {
-        x: MARGIN,
-        y: y - box,
-        width: box,
-        height: box,
-      });
-      // A hairline circle is enough to echo the white badge the site uses,
-      // without trying to draw a filled circle in a black-and-white document.
-      page.drawCircle({ x: MARGIN + box / 2, y: y - box / 2, size: box / 2, borderColor: LINE, borderWidth: 0.8 });
-      textLeft = MARGIN + box + 14;
-    } catch {
-      // A logo that will not embed must not cost the customer their receipt.
+  letterhead(pen, { title: "RECEIPT", logo });
+
+  /* ---------- who it is for, and the four facts about it ---------- */
+
+  label(pen, "Receipt to", left, pen.y, NAVY, 7, 1.1);
+  let whoY = pen.y - 17;
+  text(pen, first.name || "Ticket holder", left, whoY, 10.5, bold, INK);
+  whoY -= 13.5;
+  for (const line of [first.email, tickets.length > 1 ? `${tickets.length} tickets, one code each` : "One ticket"]) {
+    if (!line) continue;
+    for (const wrapped of wrap(line, regular, 8.4, 230)) {
+      text(pen, wrapped, left, whoY, 8.4, regular, MUTED);
+      whoY -= 11.5;
     }
   }
 
-  page.drawText("ST. THOMAS' COLLEGE", {
-    x: textLeft,
-    y: y - 15,
-    size: 13,
-    font: bold,
-    color: INK,
-  });
-  page.drawText("Matale, Sri Lanka", {
-    x: textLeft,
-    y: y - 29,
-    size: 8.5,
-    font: regular,
-    color: MUTED,
-  });
-  page.drawText("Animo et Fide · Est. 1873", {
-    x: textLeft,
-    y: y - 41,
-    size: 8,
-    font: regular,
-    color: MUTED,
-  });
+  const totalQty = first.tiers.length
+    ? first.tiers.reduce((n, t) => n + t.qty, 0)
+    : tickets.length;
 
-  page.drawText("RECEIPT", {
-    x: PAGE.width - MARGIN - bold.widthOfTextAtSize("RECEIPT", 18),
-    y: y - 16,
-    size: 18,
-    font: bold,
-    color: INK,
-  });
-  const paidLabel = "PAID IN FULL";
-  page.drawText(paidLabel, {
-    x: PAGE.width - MARGIN - bold.widthOfTextAtSize(paidLabel, 7.5),
-    y: y - 30,
-    size: 7.5,
-    font: bold,
-    color: MUTED,
-  });
-
-  y -= 66;
-  page.drawRectangle({ x: MARGIN, y: y, width: PAGE.width - MARGIN * 2, height: 2.5, color: GOLD });
-  y -= 26;
-
-  /* ---------- the facts ---------- */
-  const fact = (label: string, value: string, x: number, width: number) => {
-    page.drawText(label.toUpperCase(), { x, y, size: 7, font: bold, color: MUTED });
-    page.drawText(value, { x, y: y - 13, size: 10.5, font: regular, color: INK, maxWidth: width });
+  const metaLabelX = PAGE_W - M - 178;
+  let metaY = pen.y;
+  const metaRow = (key: string, value: string, colour = INK, strong = true) => {
+    text(pen, key, metaLabelX, metaY, 7.8, regular, MUTED);
+    right(pen, value, rightEdge, metaY, 8.8, strong ? bold : regular, colour);
+    metaY -= 15.5;
   };
+  metaRow("Receipt no.", first.reference);
+  metaRow("Date", shortDate(new Date().toISOString()));
+  metaRow("Event date", longDate(first.eventDate));
+  metaRow("Tickets", String(totalQty), INK, true);
+  metaRow("Status", "Paid in full", GREEN);
 
-  fact("Booking reference", first.reference, MARGIN, 240);
-  fact("Issued", new Date().toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }), PAGE.width - MARGIN - 180, 180);
+  pen.y = Math.min(whoY, metaY) - 18;
 
-  y -= 40;
-  fact("Name", first.name, MARGIN, 240);
-  fact("Email", first.email || "—", PAGE.width - MARGIN - 180, 180);
+  /* ---------- the event ---------- */
 
-  y -= 40;
-  page.drawText("EVENT", { x: MARGIN, y, size: 7, font: bold, color: MUTED });
-  y -= 16;
-  page.drawText(first.eventTitle, { x: MARGIN, y, size: 15, font: serif, color: INK });
-  y -= 14;
-  page.drawText(`${longDate(first.eventDate)} · ${first.venue}, ${first.city}`, {
-    x: MARGIN,
-    y,
-    size: 9,
-    font: regular,
-    color: MUTED,
+  // A tinted panel, because the event is the one thing on this page a buyer
+  // reads at the door and a gate steward reads at the rope.
+  const panelTop = pen.y;
+  const eventLines = [
+    `${longDate(first.eventDate)}${first.doors ? ` · ${first.doors}` : ""}`,
+    [first.venue, first.city].filter(Boolean).join(", "),
+  ].filter(Boolean);
+  const panelH = 46 + eventLines.length * 11;
+  page.drawRectangle({
+    x: left,
+    y: panelTop - panelH,
+    width: PAGE_W - M * 2,
+    height: panelH,
+    color: SOFT,
   });
+  page.drawRectangle({ x: left, y: panelTop - panelH, width: 2.4, height: panelH, color: GOLD });
+  label(pen, "Event", left + 14, panelTop - 15, NAVY, 6.8, 1);
+  text(pen, first.eventTitle, left + 14, panelTop - 33, 13, bold, NAVY);
+  let eventY = panelTop - 33 - 13;
+  for (const line of eventLines) {
+    text(pen, line, left + 14, eventY, 8, regular, MUTED);
+    eventY -= 11;
+  }
+  pen.y = panelTop - panelH;
 
-  /* ---------- one reference per ticket ---------- */
-  const right = PAGE.width - MARGIN;
+  /* ---------- the tiers, on the navy bar ---------- */
 
-  // First, before the money, and one code under another.
-  //
-  // Every ticket has its own code now — `BM-BK7MQ-9WXT3` — and the buyer needs
-  // to know which is which before the sheets are torn apart: it is the only name
-  // the office will accept for one seat, and the only thing that can be stopped
-  // at the gate without stopping the party.
-  //
-  // The first version of this block sat under the total in two columns to save
-  // lines. It was read as a pair of codes per line by everybody who picked it
-  // up, including the school, which is the only review a bill needs. One code per
-  // line, numbered, and the document is longer and unambiguous — which is the
-  // right trade on a receipt.
-  const codes = tickets
-    .map((t) => ({ code: t.code, blocked: t.blocked }))
-    .filter((c) => c.code);
-  if (codes.length) {
-    y -= 30;
-    page.drawText(
-      codes.length > 1 ? "TICKETS ON THIS BILL — ONE CODE EACH" : "TICKET CODE",
-      { x: MARGIN, y, size: 7, font: bold, color: MUTED }
+  pen.y -= 24;
+  const barH = 26;
+  const qtyRight = rightEdge - 118;
+  const amountRight = rightEdge - 18;
+  const nameWidth = qtyRight - 64 - (left + 62);
+
+  const tableHead = () => {
+    const barBottom = pen.y - barH;
+    roundRect(pen.page, { x: left, y: barBottom, w: PAGE_W - M * 2, h: barH, r: 13 }, { color: NAVY });
+    const headY = barBottom + 9;
+    tracked(pen.page, bold, "Ticket type", left + 18, headY, WHITE, 7, 0.9);
+    tracked(
+      pen.page,
+      bold,
+      "Qty",
+      qtyRight - trackedWidth(bold, "Qty", 7, 0.9),
+      headY,
+      WHITE,
+      7,
+      0.9
     );
-    y -= 8;
-    page.drawLine({ start: { x: MARGIN, y }, end: { x: right, y }, thickness: 0.7, color: LINE });
-    y -= 16;
-
-    // Eight codes at a comfortable pitch, and then the pitch closes up rather
-    // than the total sliding off the bottom of the page.
-    const line = codes.length <= 8 ? 14 : codes.length <= 16 ? 12 : 10.5;
-    const size = codes.length <= 16 ? 9.5 : 8.5;
-
-    codes.forEach((entry, i) => {
-      page.drawText(String(i + 1).padStart(2, "0"), {
-        x: MARGIN,
-        y,
-        size: 7.5,
-        font: regular,
-        color: MUTED,
-      });
-      page.drawText(entry.code, {
-        x: MARGIN + 22,
-        y,
-        size,
-        font: bold,
-        color: entry.blocked ? MUTED : INK,
-      });
-      if (entry.blocked) {
-        // Struck through, not coloured red: a receipt is printed, often on a
-        // school photocopier, and red is the first thing a mono print loses.
-        const w = bold.widthOfTextAtSize(entry.code, size);
-        page.drawLine({
-          start: { x: MARGIN + 22, y: y + 3 },
-          end: { x: MARGIN + 22 + w, y: y + 3 },
-          thickness: 0.7,
-          color: MUTED,
-        });
-      }
-      y -= line;
-    });
-
-    if (codes.some((c) => c.blocked)) {
-      page.drawText("Struck through = stopped by the school; the gate will not admit it.", {
-        x: MARGIN,
-        y: y + 2,
-        size: 7,
-        font: regular,
-        color: MUTED,
-        maxWidth: PAGE.width - MARGIN * 2,
-      });
-      y -= -2;
-    }
-  }
-
-  /* ---------- the money: one row per ticket type ---------- */
-  y -= 26;
-  const colQty = right - 210;
-  const colAmount = right;
-
-  const header = (label: string, x: number, align: "left" | "right" = "left") => {
-    const w = bold.widthOfTextAtSize(label, 7);
-    page.drawText(label, { x: align === "right" ? x - w : x, y, size: 7, font: bold, color: MUTED });
+    tracked(
+      pen.page,
+      bold,
+      "Amount",
+      amountRight - trackedWidth(bold, "Amount", 7, 0.9),
+      headY,
+      WHITE,
+      7,
+      0.9
+    );
+    pen.y = barBottom - 24;
   };
-  header("ITEMS", MARGIN);
-  header("QTY", colQty + 40, "right");
-  header("AMOUNT", colAmount, "right");
-
-  y -= 8;
-  page.drawLine({ start: { x: MARGIN, y }, end: { x: right, y }, thickness: 0.7, color: LINE });
-  y -= 18;
+  tableHead();
 
   // The items are the tiers the sale was made from. If a booking somehow carries
   // none — an event whose tiers were rebuilt after the sale — the bill still has
@@ -270,131 +207,172 @@ export async function buildTicketReceipt(
     ? first.tiers
     : [
         {
+          id: "all",
           name: "Tickets",
           price: Math.round(first.total / Math.max(1, tickets.length)),
           qty: tickets.length,
         },
       ];
 
-  for (const t of items) {
-    page.drawText(t.name, { x: MARGIN, y, size: 10, font: regular, color: INK, maxWidth: colQty - MARGIN - 50 });
-    const qty = String(t.qty);
-    page.drawText(qty, {
-      x: colQty + 40 - regular.widthOfTextAtSize(qty, 10),
-      y,
-      size: 10,
-      font: regular,
-      color: INK,
+  items.forEach((tier, index) => {
+    if (index > 0) hairline(page, pen.y + 9, left + 62, amountRight - (left + 62), HAIR, 0.6);
+    const rowTop = pen.y;
+    const nameLines = wrap(tier.name, bold, 9.2, nameWidth).slice(0, 2);
+    let ny = rowTop;
+    for (const line of nameLines) {
+      text(pen, line, left + 62, ny, 9.2, bold, INK);
+      ny -= 11;
+    }
+    text(pen, `${lkr(tier.price)} each`, left + 62, ny + 1, 7.4, regular, MUTED);
+    ny -= 9;
+
+    right(pen, String(tier.qty), qtyRight, rowTop, 8.6, regular, INK);
+    right(pen, lkr(tier.price * tier.qty), amountRight, rowTop, 8.8, bold, INK);
+
+    pen.y = Math.min(ny - 8, rowTop - 32);
+  });
+
+  /* ---------- one code per ticket ---------- */
+
+  /**
+   * A continuation page. A party of twelve carries twelve codes, and a code that
+   * is missing from the bill is the one the office will be asked to look up by
+   * name at the gate — so the list flows rather than closing up until it collides
+   * with the money.
+   */
+  const newPage = () => {
+    pen.page = pdf.addPage([PAGE_W, PAGE_H]);
+    continuationStrip(pen, { word: "Receipt", reference: first.reference });
+    pen.y -= 16;
+  };
+
+  const codes = tickets.map((t) => ({ code: t.code, blocked: t.blocked })).filter((c) => c.code);
+
+  if (codes.length) {
+    pen.y -= 26;
+    // Drawn as one string, not tracked: the QA suites read the text layer, and a
+    // label drawn a character at a time comes back as "T I C K E T".
+    const heading = (value: string) => {
+      text(pen, value, left, pen.y, 7.4, bold, NAVY);
+      pen.y -= 9;
+      hairline(pen.page, pen.y, left, rightEdge - left, LINE, 0.7);
+      pen.y -= 16;
+    };
+    heading(codes.length > 1 ? "TICKET CODES — ONE EACH" : "TICKET CODE");
+
+    const pitch = 14;
+    codes.forEach((entry, i) => {
+      // The money below needs a clear run, so the list breaks a page early
+      // rather than ending a page with a code on top of a total.
+      if (pen.y < FLOOR + 40) {
+        newPage();
+        heading("TICKET CODES — CONTINUED");
+      }
+      const y = pen.y;
+      text(pen, String(i + 1).padStart(2, "0"), left, y, 7.5, regular, MUTED);
+      text(pen, entry.code, left + 24, y, 9.5, bold, entry.blocked ? MUTED : INK);
+      if (entry.blocked) {
+        // Struck through, not coloured red: a receipt is printed, often on a
+        // school photocopier, and red is the first thing a mono print loses.
+        const w = bold.widthOfTextAtSize(entry.code, 9.5);
+        pen.page.drawLine({
+          start: { x: left + 24, y: y + 3 },
+          end: { x: left + 24 + w, y: y + 3 },
+          thickness: 0.7,
+          color: MUTED,
+        });
+      }
+      if (entry.blocked) right(pen, "stopped", rightEdge - 200, y, 7, regular, MUTED);
+      pen.y -= pitch;
     });
-    const amount = lkr(t.price * t.qty);
-    page.drawText(amount, {
-      x: colAmount - regular.widthOfTextAtSize(amount, 10),
-      y,
-      size: 10,
-      font: regular,
-      color: INK,
-    });
-    // The unit price, quietly, because "2 × LKR 1,500" is the sum people check.
-    page.drawText(`${lkr(t.price)} each`, { x: MARGIN, y: y - 12, size: 7.5, font: regular, color: MUTED });
-    y -= 26;
+
+    if (codes.some((c) => c.blocked)) {
+      text(
+        pen,
+        "Struck through = stopped by the school; the gate will not admit it.",
+        left,
+        pen.y + 2,
+        7.2,
+        regular,
+        MUTED
+      );
+      pen.y -= 10;
+    }
   }
 
-  /* ---------- how many tickets, then the total ---------- */
-  // The order the buyer asked for: the items, then how many tickets were bought
-  // and what was paid — under the items, not above them.
-  //
-  // A per-seat list used to sit here (16 rows of "Ticket 4 of 16 · Code …"),
-  // and it was the wrong document: sixteen status rows pushed the whole thing
-  // onto a second page, with the total stranded on the first. The codes are
-  // back, because each ticket now has its own reference and the bill has to say
-  // which is which — one per line, above the money. No status column: a receipt
-  // records what was sold, and the strike-through is the one exception.
-  const totalQty = items.reduce((n, t) => n + t.qty, 0);
+  // The last page carries the money and the small print; if the codes ended
+  // close to the foot, that is a new page rather than an overlap.
+  if (pen.y < FLOOR + 200) newPage();
 
-  y -= 2;
-  page.drawLine({ start: { x: MARGIN, y }, end: { x: right, y }, thickness: 0.7, color: LINE });
-  y -= 20;
+  /* ---------- the money ---------- */
 
-  // How many tickets, right-aligned with the money so the block reads as one
-  // column of figures rather than a label stranded in the middle of the page.
-  page.drawText("TICKETS", { x: MARGIN, y, size: 8, font: bold, color: MUTED });
-  const qtyLabel = String(totalQty);
-  page.drawText(qtyLabel, {
-    x: colAmount - bold.widthOfTextAtSize(qtyLabel, 12),
-    y: y - 2,
-    size: 12,
-    font: bold,
-    color: INK,
-  });
-  page.drawText(
-    totalQty === 1 ? "one person, admitted once" : "one person each, admitted once",
-    { x: MARGIN, y: y - 12, size: 7.5, font: regular, color: MUTED }
+  const totalLeft = PAGE_W - M - 214;
+  pen.y -= 10;
+  text(pen, `Tickets (${totalQty})`, totalLeft, pen.y, 8.4, regular, MUTED);
+  right(pen, lkr(first.total), amountRight, pen.y, 8.6, regular, INK);
+  pen.y -= 15;
+
+  pen.y -= 4;
+  hairline(pen.page, pen.y + 10, totalLeft, amountRight - totalLeft, LINE, 0.8);
+  pen.y -= 14;
+  // One plain string so a machine reading the document finds the total where a
+  // parent does, in the same place as on the shop's invoice.
+  text(pen, "TOTAL PAID", totalLeft, pen.y, 8, bold, MUTED);
+  right(pen, lkr(first.total), amountRight, pen.y - 6, 16, bold, GREEN);
+  pen.y -= 42;
+
+  /* ---------- terms, on the left ---------- */
+
+  const termsW = PAGE_W - M * 2 - 150;
+  const para = (value: string, size = 7.6, colour = MUTED) => {
+    for (const line of wrap(value, regular, size, termsW)) {
+      if (pen.y < FLOOR + 6) return;
+      text(pen, line, left, pen.y, size, regular, colour);
+      pen.y -= size + 3.4;
+    }
+  };
+
+  label(pen, "Terms & conditions", left, pen.y, NAVY, 7, 1);
+  pen.y -= 13;
+  para(
+    "Each code admits one person, once. A screenshot is fine; a code that has been shared is refused at the gate. Tickets are not refunded for a change of mind."
+  );
+  pen.y -= 12;
+
+  label(pen, "Entry", left, pen.y, NAVY, 7, 1);
+  pen.y -= 13;
+  para(
+    `${first.eventTitle} — ${first.venue}${first.city ? `, ${first.city}` : ""}. ${first.doors ? `${first.doors}. ` : ""}Show this receipt or the email at the gate.`
   );
 
-  y -= 30;
-  page.drawLine({ start: { x: MARGIN, y }, end: { x: right, y }, thickness: 0.7, color: LINE });
-  y -= 22;
+  /* ---------- the QR, where a signature would go ---------- */
 
-  const totalLabel = "TOTAL PAID";
-  page.drawText(totalLabel, { x: MARGIN, y, size: 8, font: bold, color: MUTED });
-  const total = lkr(first.total);
-  page.drawText(total, {
-    x: colAmount - bold.widthOfTextAtSize(total, 16),
-    y: y - 4,
-    size: 16,
-    font: bold,
-    color: INK,
-  });
+  if (first.token) {
+    try {
+      const link = ticketUrl(first.token, signTicket(first.token));
+      const qr = await QRCode.toBuffer(link, {
+        type: "png",
+        margin: 1,
+        width: 420,
+        errorCorrectionLevel: "M",
+      });
+      qrBlock(pen.page, bold, { image: await pdf.embedPng(qr), caption: "Scan for tickets" });
+    } catch {
+      /* no QR is not a reason to withhold a receipt */
+    }
+  }
 
-  /* ---------- footer ---------- */
-  const footerY = MARGIN + 46;
-  page.drawLine({
-    start: { x: MARGIN, y: footerY + 10 },
-    end: { x: right, y: footerY + 10 },
-    thickness: 0.7,
-    color: LINE,
-  });
-  page.drawText(
-    "This is a receipt for tickets bought at The Thomian Store. Every ticket in this booking admits one person, once.",
-    { x: MARGIN, y: footerY, size: 7.5, font: regular, color: MUTED, maxWidth: PAGE.width - MARGIN * 2 }
-  );
-  page.drawText(
-    `Ticket links: ${ticketUrl(first.token, signTicket(first.token))}`,
-    { x: MARGIN, y: footerY - 11, size: 6.5, font: regular, color: MUTED, maxWidth: PAGE.width - MARGIN * 2 }
-  );
+  /* ---------- the foot ---------- */
 
-  /* ---------- page numbers ---------- */
-  // Only when there is more than one page: "Page 1 of 1" on a one-page receipt
-  // is noise.
   const pages = pdf.getPages();
-  if (pages.length > 1) {
-    pages.forEach((p, i) => {
-      const label = `Page ${i + 1} of ${pages.length}`;
-      p.drawText(label, {
-        x: PAGE.width - MARGIN - regular.widthOfTextAtSize(label, 7),
-        y: MARGIN + 14,
-        size: 7,
-        font: regular,
-        color: MUTED,
-      });
-      // A hairline so the folio reads as a folio, not as stray text.
-      p.drawLine({
-        start: { x: MARGIN, y: MARGIN + 26 },
-        end: { x: PAGE.width - MARGIN, y: MARGIN + 26 },
-        thickness: 0.5,
-        color: LINE,
-      });
-      // The reference on every page, so a page that gets separated still says
-      // which receipt it belongs to.
-      p.drawText(`Receipt ${first.reference}`, {
-        x: MARGIN,
-        y: MARGIN + 14,
-        size: 7,
-        font: regular,
-        color: MUTED,
-      });
-    });
-  }
+  pages.forEach((p, i) =>
+    footerBand(p, { regular, bold }, {
+      reference: `Receipt ${first.reference}`,
+      index: i + 1,
+      total: pages.length,
+      contact: options.contact ?? {},
+    })
+  );
 
   return pdf.save();
 }

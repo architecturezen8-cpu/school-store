@@ -330,9 +330,19 @@ there is one kind of ticket in the building and not two.
 
 ### The bill
 
-The bill is a one-page PDF: the crest, the sale, **every ticket's code on its own
-line**, then the items, the ticket count and the total paid. A blocked or paused
-ticket is struck through.
+The bill is printed on the shop's own letterhead (`lib/pdf/sheet.ts`, shared with
+`lib/orders/invoice.ts`): `RECEIPT` set large at the top left with a gold rule
+under it, the navy corner block with the crest and the shop's name, the buyer and
+the four facts on the right, a tinted panel with the event and its doors time, the
+tiers under a navy bar, **every ticket's code on its own line**, then the total
+paid, the terms, and the QR that opens the tickets where a signature would go.
+The navy band at the foot carries the phone, email, website and Facebook page,
+with **Automated receipt.** in black just above it and nothing printed under it.
+
+A blocked or paused ticket is struck through rather than coloured: a bill is
+printed on a school photocopier. A party of more than seven or so carries the
+money and the small print onto a second page with `RECEIPT <ref> · continued` at
+the top, so a code is never dropped to make the total fit.
 
 It is attached to the ticket email (`receipt-BM-….pdf`, one per sale, next to one
 ticket file per person), and it is behind the **Bill** button in the admin and on
