@@ -168,7 +168,8 @@ the top left, a navy block at the top right holding the crest and the shop's nam
 the buyer on the left and the invoice number, date, payment and status on the
 right, a navy bar over the item table, totals under the last row, terms and
 payment on the left, the **QR where the signature would be**, and a navy footer
-band carrying the phone, email, website and Facebook page.
+band carrying the phone, email, website and Facebook page — with **Automated
+receipt.** in black on the paper just above it.
 
 The band is the reason this needed a test. A bill is printed, so anything drawn
 under the band — a page number, a reference line, a tagline — ends up in the
@@ -187,7 +188,10 @@ Three things the first drafts got wrong and a screenshot caught:
 2. the crest is navy line art on transparent, so it vanished on a navy block
    until it was given a white disc to sit in;
 3. the ribbon's gold edge and the band's gold hairline crossed each other; the
-   hairline is now drawn first and the ribbon over it.
+   hairline was drawn first and the ribbon over it. The school then asked for no
+   ribbon at all — the band now carries one plain line, `Automated receipt.`, in
+   black above it, and the band itself holds only the contact row and the page
+   number.
 
 ## Re-run
 

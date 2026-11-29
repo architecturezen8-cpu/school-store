@@ -9,7 +9,8 @@
  *   · is the dark corner where the school's name belongs, at the top right?
  *   · is the navy bar over the item table there, and does the row text clear it?
  *   · does the QR decode, and is it the buyer's order?
- *   · is the footer band at the very foot, edge to edge, with the ribbon on top?
+ *   · is the footer band at the very foot, edge to edge, with "Automated receipt."
+ *     in black just above it?
  *   · is there nothing printed *below* the band?
  *
  *   QA_MODULES=/tmp/qaenv/node_modules QA_LIBS=/tmp/al/lib BASE=http://127.0.0.1:3000 \
@@ -173,9 +174,15 @@ for (let x = 2; x < W - 2; x += 4) if (dark(at(x, bottomRow))) bandRun += 1;
 check(bandRun > (W / 4) * 0.95, `the footer band runs edge to edge — ${bandRun}/${Math.floor((W - 4) / 4)}`);
 check(dark(at(W / 2, H - bandPx + 6)), "the band is deep enough to hold the contact line");
 
-// The ribbon rises out of the band: dark at the centre, paper either side.
-check(dark(at(W / 2, H - bandPx - 8)), "the ribbon rises above the band");
-check(white(at(fromLeft(30), H - bandPx - 8)), "the paper either side of the ribbon stays clean");
+// "Automated receipt." — black type on the paper, just above the band, centred.
+let noteInk = 0;
+for (let x = Math.round(W / 2 - 70 * pxPerPt); x < Math.round(W / 2 + 70 * pxPerPt); x += 1) {
+  for (let y = H - Math.round(78 * pxPerPt); y < H - bandPx - 2; y += 1) {
+    if (dark(at(x, y), 120)) noteInk += 1;
+  }
+}
+check(noteInk > 40, `the note above the band is black type — ${noteInk} px`);
+check(white(at(fromLeft(30), H - bandPx - 8)), "the paper either side of it stays clean");
 
 // Nothing below the band: the last few pixels are band, not paper.
 check(dark(at(W - 4, H - 2)) && dark(at(4, H - 2)),
